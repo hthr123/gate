@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "UserWorkspacePrefs": {
+      "title": "UserWorkspacePrefs",
+      "description": "Non-PII Watchpost console preferences for an authenticated operator.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the operator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeSiteId": {
+          "type": "string",
+          "description": "Currently selected facility ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isDark": {
+          "type": "boolean",
+          "description": "Whether dark mode is enabled."
+        },
+        "autoSensorSim": {
+          "type": "boolean",
+          "description": "Whether automatic sensor simulation is enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences were initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest preference update."
+        }
+      },
+      "required": ["uid", "activeSiteId", "isDark", "autoSensorSim", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII profile record for the signed-in operator.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the operator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified operator email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Operator display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was updated."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "SiteMapsBriefing": {
+      "title": "SiteMapsBriefing",
+      "description": "Google Maps Grounding area intelligence and verified coordinates for a monitored facility.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the site owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "siteId": {
+          "type": "string",
+          "description": "Facility ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "siteName": {
+          "type": "string",
+          "description": "Facility display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "address": {
+          "type": "string",
+          "description": "Verified facility street address or location.",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Optional facility latitude."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Optional facility longitude."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Grounded area intelligence summary.",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "places": {
+          "type": "array",
+          "description": "Grounded Google Maps place links (max 12)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when briefing was first saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest briefing update."
+        }
+      },
+      "required": ["uid", "siteId", "siteName", "address", "summary", "places", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspacePrefs" },
+      "description": "Operator workspace preferences document keyed by Firebase UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated operator PII profile subcollection."
+    },
+    "/users/{userId}/siteBriefings/{siteId}": {
+      "schema": { "$ref": "#/entities/SiteMapsBriefing" },
+      "description": "Grounded Google Maps facility briefings persisted per operator."
+    }
+  }
+}

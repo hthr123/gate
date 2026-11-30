@@ -1,0 +1,197 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny all paths unless explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSiteId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidUserPrefs(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.activeSiteId is string
+        && isValidSiteId(data.activeSiteId)
+        && data.isDark is bool
+        && data.autoSensorSim is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateProfile(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlaceEntry(place) {
+      return place is map
+        && place.keys().hasAll(['title', 'uri'])
+        && place.keys().hasOnly(['title', 'uri', 'placeId'])
+        && place.title is string
+        && place.title.size() >= 1
+        && place.title.size() <= 200
+        && place.uri is string
+        && place.uri.size() >= 1
+        && place.uri.size() <= 500
+        && (!('placeId' in place) || (place.placeId is string && place.placeId.size() <= 200));
+    }
+
+    function isValidSiteBriefing(data, userId, siteId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.siteId is string
+        && data.siteId == siteId
+        && isValidSiteId(data.siteId)
+        && data.siteName is string
+        && data.siteName.size() >= 1
+        && data.siteName.size() <= 120
+        && data.address is string
+        && data.address.size() >= 1
+        && data.address.size() <= 240
+        && (!('latitude' in data) || data.latitude is number)
+        && (!('longitude' in data) || data.longitude is number)
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 8000
+        && data.places is list
+        && data.places.size() <= 12
+        && (data.places.size() == 0 || isValidPlaceEntry(data.places[0]))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll(['uid', 'activeSiteId', 'isDark', 'autoSensorSim', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'activeSiteId', 'isDark', 'autoSensorSim', 'createdAt', 'updatedAt'])
+        && isValidUserPrefs(incoming(), userId)
+        && incoming().createdAt is timestamp
+        && incoming().updatedAt is timestamp;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrefs(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt is timestamp
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeSiteId', 'isDark', 'autoSensorSim', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'profile' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'profile'
+          && isOwner(userId)
+          && incoming().keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+          && isValidPrivateProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'profile'
+          && isOwner(userId)
+          && isValidPrivateProfile(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      match /siteBriefings/{siteId} {
+        allow get: if isValidId(userId)
+          && isValidSiteId(siteId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && resource.data.uid == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidSiteId(siteId)
+          && isOwner(userId)
+          && incoming().keys().hasAll(['uid', 'siteId', 'siteName', 'address', 'summary', 'places', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['uid', 'siteId', 'siteName', 'address', 'latitude', 'longitude', 'summary', 'places', 'createdAt', 'updatedAt'])
+          && isValidSiteBriefing(incoming(), userId, siteId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isValidId(userId)
+          && isValidSiteId(siteId)
+          && isOwner(userId)
+          && isValidSiteBriefing(incoming(), userId, siteId)
+          && incoming().uid == existing().uid
+          && incoming().siteId == existing().siteId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['siteName', 'address', 'latitude', 'longitude', 'summary', 'places', 'updatedAt'])
+          );
+
+        allow delete: if isValidId(userId)
+          && isValidSiteId(siteId)
+          && isOwner(userId);
+      }
+    }
+  }
+}

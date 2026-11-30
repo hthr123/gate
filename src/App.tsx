@@ -1,0 +1,1984 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { AuthGate } from './components/AuthGate';
+import { ArmoryView } from './components/ArmoryView';
+import { CheckpointQrPrintModal } from './components/CheckpointQrPrintModal';
+import { CheckpointScannerModal } from './components/CheckpointScannerModal';
+import { CheckpointsView } from './components/CheckpointsView';
+import { CloudSyncStatusModal } from './components/CloudSyncStatusModal';
+import { DispatchCheckInModal } from './components/DispatchCheckInModal';
+import { GuardRosterView } from './components/GuardRosterView';
+import { GoogleMapsProvider } from './components/GoogleMapsProvider';
+import { IncidentsView } from './components/IncidentsView';
+import { LiveOperationsView } from './components/LiveOperationsView';
+import {
+  IncidentPrefill,
+  LogIncidentModal,
+} from './components/LogIncidentModal';
+import { ManageSitesModal } from './components/ManageSitesModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PassDownView } from './components/PassDownView';
+import { PushAlertBanner } from './components/PushAlertBanner';
+import { PushAlertsView } from './components/PushAlertsView';
+import { ReportsView } from './components/ReportsView';
+import { ShiftsView } from './components/ShiftsView';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { VisitorsView } from './components/VisitorsView';
+import {
+  INITIAL_ACTIVITY,
+  INITIAL_ARMORY_HANDOVERS,
+  INITIAL_ARMORY_WEAPONS,
+  INITIAL_CHECKPOINTS,
+  INITIAL_GUARDS,
+  INITIAL_INCIDENTS,
+  INITIAL_PASS_DOWNS,
+  INITIAL_PUSH_ALERTS,
+  INITIAL_SENSORS,
+  INITIAL_SHIFTS,
+  INITIAL_VISITORS,
+  SITES,
+} from './data/seedData';
+import {
+  auth,
+  ensureUserDocuments,
+  saveSiteBriefingToFirestore,
+  saveUserWorkspacePrefs,
+  subscribeSiteBriefings,
+  subscribeUserWorkspacePrefs,
+} from './lib/firebase';
+import {
+  ActivityLogEntry,
+  ArmoryHandoverLog,
+  ArmoryWeaponRecord,
+  Checkpoint,
+  CheckpointInspectionItem,
+  CheckpointScanSubmission,
+  CheckpointStatus,
+  Guard,
+  GuardStatus,
+  Incident,
+  IncidentPhoto,
+  IncidentSeverity,
+  IncidentStatus,
+  NavTab,
+  PassDownLogRecord,
+  PushAlert,
+  SensorNode,
+  ShiftAssignment,
+  ShiftStatus,
+  SiteConfig,
+  SiteId,
+  SiteMapsBriefing,
+  VisitorRecord,
+  WeaponCondition,
+} from './types';
+import { notifyMapsQuotaExceeded } from './lib/googleMaps';
+import { formatClockNow } from './utils/formatters';
+
+interface PersistedState {
+  sites: Record<SiteId, SiteConfig>;
+  activeSiteId: SiteId;
+  guards: Guard[];
+  checkpoints: Checkpoint[];
+  incidents: Incident[];
+  activity: ActivityLogEntry[];
+  shifts: ShiftAssignment[];
+  sensors: SensorNode[];
+  pushAlerts: PushAlert[];
+  visitors: VisitorRecord[];
+  passDownLogs: PassDownLogRecord[];
+  armoryWeapons: ArmoryWeaponRecord[];
+  armoryHandovers: ArmoryHandoverLog[];
+  isDark: boolean;
+}
+
+const STORAGE_KEY = 'watchpost_console_v1';
+
+function getDefaultState(): PersistedState {
+  return {
+    sites: SITES,
+    activeSiteId: 'northgate',
+    guards: INITIAL_GUARDS,
+    checkpoints: INITIAL_CHECKPOINTS,
+    incidents: INITIAL_INCIDENTS,
+    activity: INITIAL_ACTIVITY,
+    shifts: INITIAL_SHIFTS,
+    sensors: INITIAL_SENSORS,
+    pushAlerts: INITIAL_PUSH_ALERTS,
+    visitors: INITIAL_VISITORS,
+    passDownLogs: INITIAL_PASS_DOWNS,
+    armoryWeapons: INITIAL_ARMORY_WEAPONS,
+    armoryHandovers: INITIAL_ARMORY_HANDOVERS,
+    isDark: true,
+  };
+}
+
+function loadInitialState(): PersistedState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      if (parsed.guards && parsed.checkpoints && parsed.incidents) {
+        return {
+          sites: parsed.sites ?? SITES,
+          activeSiteId: parsed.activeSiteId ?? 'northgate',
+          guards: parsed.guards,
+          checkpoints: parsed.checkpoints,
+          incidents: parsed.incidents,
+          activity: parsed.activity ?? INITIAL_ACTIVITY,
+          shifts: parsed.shifts ?? INITIAL_SHIFTS,
+          sensors: parsed.sensors ?? INITIAL_SENSORS,
+          pushAlerts: parsed.pushAlerts ?? INITIAL_PUSH_ALERTS,
+          visitors: parsed.visitors ?? INITIAL_VISITORS,
+          passDownLogs: parsed.passDownLogs ?? INITIAL_PASS_DOWNS,
+          armoryWeapons: parsed.armoryWeapons ?? INITIAL_ARMORY_WEAPONS,
+          armoryHandovers: parsed.armoryHandovers ?? INITIAL_ARMORY_HANDOVERS,
+          isDark: parsed.isDark ?? true,
+        };
+      }
+    }
+  } catch {
+    // Fall back to default state if storage is unavailable or corrupted
+  }
+  return getDefaultState();
+}
+
+export default function App() {
+  const initial = useMemo(() => loadInitialState(), []);
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const idTokenRef = useRef<string | null>(null);
+
+  const [sites, setSites] = useState<Record<SiteId, SiteConfig>>(initial.sites);
+  const [activeSiteId, setActiveSiteId] = useState<SiteId>(initial.activeSiteId);
+  const [activeTab, setActiveTab] = useState<NavTab>('live');
+  const [guards, setGuards] = useState<Guard[]>(initial.guards);
+  const [checkpoints, setCheckpoints] = useState<Checkpoint[]>(initial.checkpoints);
+  const [incidents, setIncidents] = useState<Incident[]>(initial.incidents);
+  const [activity, setActivity] = useState<ActivityLogEntry[]>(initial.activity);
+  const [shifts, setShifts] = useState<ShiftAssignment[]>(initial.shifts);
+  const [sensors, setSensors] = useState<SensorNode[]>(initial.sensors);
+  const [pushAlerts, setPushAlerts] = useState<PushAlert[]>(initial.pushAlerts);
+  const [visitors, setVisitors] = useState<VisitorRecord[]>(initial.visitors);
+  const [passDownLogs, setPassDownLogs] = useState<PassDownLogRecord[]>(
+    initial.passDownLogs
+  );
+  const [armoryWeapons, setArmoryWeapons] = useState<ArmoryWeaponRecord[]>(
+    initial.armoryWeapons
+  );
+  const [armoryHandovers, setArmoryHandovers] = useState<ArmoryHandoverLog[]>(
+    initial.armoryHandovers
+  );
+  const [siteBriefings, setSiteBriefings] = useState<
+    Record<SiteId, SiteMapsBriefing>
+  >({});
+
+  const [isDark, setIsDark] = useState<boolean>(initial.isDark);
+  const [isSimulating, setIsSimulating] = useState<boolean>(true);
+  const [autoSensorSim, setAutoSensorSim] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  const [selectedGuardId, setSelectedGuardId] = useState<string | null>('g-1');
+  const [selectedCheckpointId, setSelectedCheckpointId] = useState<string | null>(
+    null
+  );
+
+  const [incidentModalOpen, setIncidentModalOpen] = useState<boolean>(false);
+  const [incidentDefaultGuardId, setIncidentDefaultGuardId] = useState<
+    string | null
+  >(null);
+  const [incidentPrefill, setIncidentPrefill] =
+    useState<IncidentPrefill | null>(null);
+  const [checkInModalOpen, setCheckInModalOpen] = useState<boolean>(false);
+  const [manageSitesModalOpen, setManageSitesModalOpen] =
+    useState<boolean>(false);
+  const [qrPrintModalOpen, setQrPrintModalOpen] = useState<boolean>(false);
+  const [qrScannerModalOpen, setQrScannerModalOpen] = useState<boolean>(false);
+  const [scannerCheckpointId, setScannerCheckpointId] = useState<string | null>(
+    null
+  );
+  const [cloudSyncModalOpen, setCloudSyncModalOpen] = useState<boolean>(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string>(() => formatClockNow());
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
+
+  const [browserPushPermission, setBrowserPushPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      return 'unsupported';
+    }
+    return Notification.permission;
+  });
+
+  // Listen for Google Maps quota exceeded notifications across the app lifecycle
+  useEffect(() => {
+    const handleQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    };
+  }, []);
+
+  // Helper to perform authenticated API calls using in-memory Firebase ID token
+  const authedFetch = useCallback(
+    async (input: string, init: RequestInit = {}) => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required');
+      }
+      const token = await currentUser.getIdToken();
+      idTokenRef.current = token;
+      const headers = new Headers(init.headers);
+      headers.set('Authorization', `Bearer ${token}`);
+      if (init.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      const res = await fetch(input, { ...init, headers });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          quotaExceeded?: boolean;
+        };
+        if (res.status === 429 || errBody.quotaExceeded) {
+          notifyMapsQuotaExceeded();
+        }
+        throw new Error(
+          errBody.error || `Request failed (${res.status})`
+        );
+      }
+      return res;
+    },
+    []
+  );
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [isDark]);
+
+  // Firebase Auth listener + Firestore subscriptions + Cloud SQL workspace hydration
+  useEffect(() => {
+    let unsubPrefs: (() => void) | undefined;
+    let unsubBriefings: (() => void) | undefined;
+    let cancelled = false;
+
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      unsubPrefs?.();
+      unsubBriefings?.();
+      unsubPrefs = undefined;
+      unsubBriefings = undefined;
+
+      if (!user) {
+        idTokenRef.current = null;
+        setAuthUser(null);
+        setAuthReady(true);
+        return;
+      }
+
+      setAuthUser(user);
+      setAuthReady(true);
+
+      try {
+        idTokenRef.current = await user.getIdToken();
+
+        await ensureUserDocuments(user, {
+          activeSiteId: initial.activeSiteId,
+          isDark: initial.isDark,
+          autoSensorSim: false,
+        });
+
+        if (cancelled) return;
+
+        unsubPrefs = subscribeUserWorkspacePrefs(user.uid, (prefs) => {
+          setIsDark(prefs.isDark);
+          setAutoSensorSim(prefs.autoSensorSim);
+          setActiveSiteId((prev) =>
+            prefs.activeSiteId ? prefs.activeSiteId : prev
+          );
+        });
+
+        unsubBriefings = subscribeSiteBriefings(user.uid, (briefings) => {
+          setSiteBriefings((prev) => ({ ...prev, ...briefings }));
+        });
+
+        // Hydrate operational state from Cloud SQL PostgreSQL
+        const res = await authedFetch('/api/ops/workspace');
+        const data = (await res.json()) as {
+          empty: boolean;
+          workspace?: PersistedState & {
+            briefings?: Record<SiteId, SiteMapsBriefing>;
+          };
+        };
+
+        if (cancelled) return;
+
+        if (data.empty) {
+          const seed = getDefaultState();
+          await authedFetch('/api/ops/bootstrap', {
+            method: 'POST',
+            body: JSON.stringify({ workspace: seed, reset: false }),
+          });
+        } else if (data.workspace) {
+          const ws = data.workspace;
+          if (ws.sites && Object.keys(ws.sites).length > 0) {
+            setSites(ws.sites);
+            const firstSiteId = Object.keys(ws.sites)[0];
+            setActiveSiteId((prev) => (ws.sites[prev] ? prev : firstSiteId));
+          }
+          if (ws.guards?.length) setGuards(ws.guards);
+          if (ws.checkpoints?.length) setCheckpoints(ws.checkpoints);
+          if (ws.incidents) setIncidents(ws.incidents);
+          if (ws.sensors?.length) setSensors(ws.sensors);
+          if (ws.pushAlerts) setPushAlerts(ws.pushAlerts);
+          if (ws.shifts?.length) setShifts(ws.shifts);
+          if (ws.activity?.length) setActivity(ws.activity);
+          if (ws.briefings) {
+            setSiteBriefings((prev) => ({ ...ws.briefings, ...prev }));
+          }
+        }
+      } catch (error) {
+        console.error('Failed to synchronize Watchpost workspace:', error);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubAuth();
+      unsubPrefs?.();
+      unsubBriefings?.();
+    };
+  }, [authedFetch, initial.activeSiteId, initial.isDark]);
+
+  // Persist operational state locally as fast client cache
+  useEffect(() => {
+    try {
+      const payload: PersistedState = {
+        sites,
+        activeSiteId,
+        guards,
+        checkpoints,
+        incidents,
+        activity: activity.slice(0, 50),
+        shifts,
+        sensors,
+        pushAlerts: pushAlerts.slice(0, 30),
+        visitors,
+        passDownLogs,
+        armoryWeapons,
+        armoryHandovers,
+        isDark,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [
+    sites,
+    activeSiteId,
+    guards,
+    checkpoints,
+    incidents,
+    activity,
+    shifts,
+    sensors,
+    pushAlerts,
+    visitors,
+    passDownLogs,
+    armoryWeapons,
+    armoryHandovers,
+    isDark,
+  ]);
+
+  const handleSelectSite = useCallback(
+    (siteId: SiteId) => {
+      setActiveSiteId(siteId);
+      setSelectedCheckpointId(null);
+      const firstGuard = guards.find((g) => g.siteId === siteId);
+      setSelectedGuardId(firstGuard?.id ?? null);
+      if (authUser) {
+        void saveUserWorkspacePrefs(authUser.uid, { activeSiteId: siteId }).catch(
+          console.error
+        );
+      }
+    },
+    [guards, authUser]
+  );
+
+  const appendActivity = useCallback(
+    (entry: Omit<ActivityLogEntry, 'id' | 'timestamp'>): ActivityLogEntry => {
+      const fullEntry: ActivityLogEntry = {
+        id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: formatClockNow(),
+        ...entry,
+      };
+      setActivity((prev) => [fullEntry, ...prev.slice(0, 39)]);
+      return fullEntry;
+    },
+    []
+  );
+
+  // Trigger a sensor motion or perimeter breach push alert to guards
+  const triggerSensorAlert = useCallback(
+    (sensorId: string) => {
+      const sensor = sensors.find((s) => s.id === sensorId);
+      if (!sensor || !sensor.armed) return;
+
+      const siteGuards = guards.filter(
+        (g) => g.siteId === sensor.siteId && g.status !== GuardStatus.OFF_DUTY
+      );
+
+      const sortedGuards = [...siteGuards].sort((a, b) => {
+        const distA = Math.hypot(a.position.x - sensor.x, a.position.y - sensor.y);
+        const distB = Math.hypot(b.position.x - sensor.x, b.position.y - sensor.y);
+        return distA - distB;
+      });
+      const targetGuards = sortedGuards.slice(0, 2);
+      const targetIds = targetGuards.map((g) => g.id);
+      const targetCallsigns = targetGuards.map((g) => g.callsign);
+
+      const isBreach = sensor.type === 'PERIMETER_BREACH';
+      const title = isBreach
+        ? `Perimeter Breach Detected — ${sensor.label}`
+        : sensor.type === 'DOOR_CONTACT'
+        ? `Door Forced / Propped — ${sensor.label}`
+        : `Motion Detected — ${sensor.label}`;
+      const message = `${sensor.code} triggered in ${sensor.zone}. Immediate push alert dispatched to nearest units (${targetCallsigns.join(', ') || 'Site Command'}).`;
+
+      let usedBrowserPush = false;
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification(`Watchpost Alert · ${sensor.code}`, {
+            body: `${title} (${sensor.zone})`,
+            tag: sensor.id,
+          });
+          usedBrowserPush = true;
+        } catch {
+          usedBrowserPush = false;
+        }
+      }
+
+      const newAlert: PushAlert = {
+        id: `ALR-${Math.floor(910 + Math.random() * 89)}`,
+        siteId: sensor.siteId,
+        sensorCode: sensor.code,
+        sensorType: sensor.type,
+        zone: sensor.zone,
+        x: sensor.x,
+        y: sensor.y,
+        severity: isBreach ? 'CRITICAL' : 'HIGH',
+        title,
+        message,
+        detectedAt: formatClockNow(),
+        targetGuardIds: targetIds,
+        targetGuardCallsigns: targetCallsigns,
+        acknowledgedByCallsigns: [],
+        status: 'ACTIVE',
+        deliveryChannel: usedBrowserPush ? 'IN_APP_AND_PUSH' : 'IN_APP_ONLY',
+      };
+
+      setPushAlerts((prev) => [newAlert, ...prev]);
+
+      const activityEntry = appendActivity({
+        siteId: sensor.siteId,
+        guardName: targetGuards[0]?.name ?? 'Dispatch Control',
+        callsign: targetCallsigns.join(', ') || 'CMD',
+        type: 'ALERT',
+        message: `Push alert sent for ${sensor.code} (${sensor.zone})`,
+      });
+
+      if (authUser) {
+        void authedFetch('/api/ops/alerts', {
+          method: 'POST',
+          body: JSON.stringify({ alert: newAlert, activityEntry }),
+        }).catch(console.error);
+      }
+    },
+    [sensors, guards, appendActivity, authUser, authedFetch]
+  );
+
+  const sitesRef = useRef(sites);
+  sitesRef.current = sites;
+  const guardsRef = useRef(guards);
+  guardsRef.current = guards;
+  const checkpointsRef = useRef(checkpoints);
+  checkpointsRef.current = checkpoints;
+
+  // Live Patrol Simulation Tick (1s interval)
+  useEffect(() => {
+    if (!isSimulating || !authUser) return;
+
+    const timer = window.setInterval(() => {
+      const scannedEvents: {
+        siteId: SiteId;
+        guardName: string;
+        callsign: string;
+        cpCode: string;
+        cpLabel: string;
+      }[] = [];
+
+      const currentSites = sitesRef.current;
+      const updatedGuards = guardsRef.current.map((guard) => {
+        if (guard.status === GuardStatus.OFF_DUTY) return guard;
+
+        const nextCheckIn = guard.lastCheckInSecAgo + 1;
+        let nextStatus = guard.status;
+        if (
+          nextCheckIn > guard.checkInIntervalSec &&
+          guard.status !== GuardStatus.ALERT
+        ) {
+          nextStatus = GuardStatus.OVERDUE_CHECKIN;
+        }
+
+        let nextPos = guard.position;
+        let nextWpIdx = guard.waypointIndex;
+        let nextProgress = guard.segmentProgress;
+
+        if (
+          guard.routeId &&
+          (guard.status === GuardStatus.ON_PATROL ||
+            guard.status === GuardStatus.OVERDUE_CHECKIN)
+        ) {
+          const site = currentSites[guard.siteId];
+          const route = site?.patrolRoutes.find((r) => r.id === guard.routeId);
+          if (route && route.waypoints.length >= 2) {
+            const step = 0.045;
+            nextProgress += step;
+            if (nextProgress >= 1) {
+              nextProgress = 0;
+              nextWpIdx = (nextWpIdx + 1) % route.waypoints.length;
+            }
+            const startWp = route.waypoints[nextWpIdx];
+            const endWp =
+              route.waypoints[(nextWpIdx + 1) % route.waypoints.length];
+            nextPos = {
+              x: Math.round(startWp.x + (endWp.x - startWp.x) * nextProgress),
+              y: Math.round(startWp.y + (endWp.y - startWp.y) * nextProgress),
+            };
+          }
+        }
+
+        return {
+          ...guard,
+          position: nextPos,
+          waypointIndex: nextWpIdx,
+          segmentProgress: nextProgress,
+          lastCheckInSecAgo: nextCheckIn,
+          status: nextStatus,
+        };
+      });
+
+      const updatedCheckpoints = checkpointsRef.current.map((cp) => {
+        const nearbyGuard = updatedGuards.find(
+          (g) =>
+            g.siteId === cp.siteId &&
+            g.status === GuardStatus.ON_PATROL &&
+            Math.hypot(g.position.x - cp.x, g.position.y - cp.y) < 18
+        );
+
+        if (nearbyGuard && cp.lastScannedSecAgo > 25) {
+          scannedEvents.push({
+            siteId: cp.siteId,
+            guardName: nearbyGuard.name,
+            callsign: nearbyGuard.callsign,
+            cpCode: cp.code,
+            cpLabel: cp.label,
+          });
+          return {
+            ...cp,
+            lastScannedSecAgo: 0,
+            lastGuardName: nearbyGuard.name,
+            status: CheckpointStatus.VERIFIED,
+          };
+        }
+
+        const nextAge = cp.lastScannedSecAgo + 1;
+        let nextCpStatus = CheckpointStatus.VERIFIED;
+        if (nextAge >= cp.intervalSec) {
+          nextCpStatus = CheckpointStatus.OVERDUE;
+        } else if (nextAge >= cp.intervalSec * 0.8) {
+          nextCpStatus = CheckpointStatus.DUE_SOON;
+        }
+
+        return {
+          ...cp,
+          lastScannedSecAgo: nextAge,
+          status: nextCpStatus,
+        };
+      });
+
+      setGuards(updatedGuards);
+      setCheckpoints(updatedCheckpoints);
+
+      if (scannedEvents.length > 0) {
+        setActivity((prev) =>
+          [
+            ...scannedEvents.map((ev) => ({
+              id: `act-${Date.now()}-${ev.cpCode}`,
+              siteId: ev.siteId,
+              timestamp: formatClockNow(),
+              guardName: ev.guardName,
+              callsign: ev.callsign,
+              type: 'CHECKPOINT' as const,
+              message: `Auto-scanned ${ev.cpCode} (${ev.cpLabel})`,
+            })),
+            ...prev,
+          ].slice(0, 40)
+        );
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isSimulating, authUser]);
+
+  // Optional automatic sensor feed simulation
+  useEffect(() => {
+    if (!autoSensorSim || !authUser) return;
+    const interval = window.setInterval(() => {
+      const siteSensors = sensors.filter(
+        (s) => s.siteId === activeSiteId && s.armed
+      );
+      if (siteSensors.length > 0) {
+        const pick =
+          siteSensors[Math.floor(Math.random() * siteSensors.length)];
+        triggerSensorAlert(pick.id);
+      }
+    }, 28000);
+    return () => window.clearInterval(interval);
+  }, [autoSensorSim, activeSiteId, sensors, triggerSensorAlert, authUser]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 text-sm">
+        Initializing Watchpost Console...
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthGate />;
+  }
+
+  // Derived slices for active site
+  const allSitesList = Object.values(sites);
+  const activeSite = sites[activeSiteId] ?? allSitesList[0];
+  const siteGuards = guards.filter((g) => g.siteId === activeSiteId);
+  const siteCheckpoints = checkpoints.filter((c) => c.siteId === activeSiteId);
+  const siteIncidents = incidents.filter((i) => i.siteId === activeSiteId);
+  const siteActivity = activity.filter((a) => a.siteId === activeSiteId);
+  const siteShifts = shifts.filter((s) => s.siteId === activeSiteId);
+  const siteSensors = sensors.filter((s) => s.siteId === activeSiteId);
+  const sitePushAlerts = pushAlerts.filter((p) => p.siteId === activeSiteId);
+  const siteVisitors = visitors.filter((v) => v.siteId === activeSiteId);
+  const sitePassDownLogs = passDownLogs.filter((p) => p.siteId === activeSiteId);
+
+  const onSiteVisitorCount = siteVisitors.filter(
+    (v) => v.status === 'ON_SITE'
+  ).length;
+
+  const openIncidentCount = siteIncidents.filter(
+    (i) => i.status !== IncidentStatus.RESOLVED
+  ).length;
+  const activeAlertCount = sitePushAlerts.filter(
+    (p) => p.status === 'ACTIVE'
+  ).length;
+  const overdueGuardCount = siteGuards.filter(
+    (g) =>
+      g.status === GuardStatus.OVERDUE_CHECKIN || g.status === GuardStatus.ALERT
+  ).length;
+
+  // Action Handlers
+  const handleVerifyCheckIn = (guardId: string) => {
+    const target = guards.find((g) => g.id === guardId);
+    if (!target || target.status === GuardStatus.OFF_DUTY) return;
+
+    const updatedGuard: Guard = {
+      ...target,
+      lastCheckInSecAgo: 0,
+      status: target.routeId ? GuardStatus.ON_PATROL : GuardStatus.STATIONARY,
+      notes: `Check-in verified at ${formatClockNow()}`,
+    };
+
+    setGuards((prev) =>
+      prev.map((g) => (g.id === guardId ? updatedGuard : g))
+    );
+
+    const activityEntry = appendActivity({
+      siteId: target.siteId,
+      guardName: target.name,
+      callsign: target.callsign,
+      type: 'CHECKIN',
+      message: 'Radio wellness check-in confirmed by dispatch',
+    });
+
+    void authedFetch('/api/ops/guards/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        guards: [updatedGuard],
+        activityEntries: [activityEntry],
+      }),
+    }).catch(console.error);
+  };
+
+  const handleDispatchCheckIn = (target: 'ALL' | string, note: string) => {
+    const nowStr = formatClockNow();
+    const updatedGuards: Guard[] = [];
+
+    setGuards((prev) =>
+      prev.map((g) => {
+        if (g.siteId !== activeSiteId || g.status === GuardStatus.OFF_DUTY) {
+          return g;
+        }
+        if (target !== 'ALL' && g.id !== target) return g;
+        const next: Guard = {
+          ...g,
+          lastCheckInSecAgo: 0,
+          status: g.routeId ? GuardStatus.ON_PATROL : GuardStatus.STATIONARY,
+          notes: `${note} (${nowStr})`,
+        };
+        updatedGuards.push(next);
+        return next;
+      })
+    );
+
+    let activityEntry: ActivityLogEntry | undefined;
+    if (target === 'ALL') {
+      activityEntry = appendActivity({
+        siteId: activeSiteId,
+        guardName: 'All Active Units',
+        callsign: 'SITE',
+        type: 'DISPATCH',
+        message: `Site-wide check-in confirmed: ${note}`,
+      });
+    } else {
+      const g = guards.find((item) => item.id === target);
+      if (g) {
+        activityEntry = appendActivity({
+          siteId: activeSiteId,
+          guardName: g.name,
+          callsign: g.callsign,
+          type: 'CHECKIN',
+          message: `Confirmed check-in: ${note}`,
+        });
+      }
+    }
+
+    if (updatedGuards.length > 0) {
+      void authedFetch('/api/ops/guards/sync', {
+        method: 'POST',
+        body: JSON.stringify({
+          guards: updatedGuards,
+          activityEntries: activityEntry ? [activityEntry] : [],
+        }),
+      }).catch(console.error);
+    }
+  };
+
+  const handleToggleGuardAlert = (guardId: string) => {
+    const target = guards.find((g) => g.id === guardId);
+    if (!target || target.status === GuardStatus.OFF_DUTY) return;
+    const clearing = target.status === GuardStatus.ALERT;
+
+    const updatedGuard: Guard = {
+      ...target,
+      status: clearing
+        ? target.routeId
+          ? GuardStatus.ON_PATROL
+          : GuardStatus.STATIONARY
+        : GuardStatus.ALERT,
+      notes: clearing
+        ? `Wellness alert cleared at ${formatClockNow()}`
+        : `Wellness alert flagged by supervisor at ${formatClockNow()}`,
+    };
+
+    setGuards((prev) =>
+      prev.map((g) => (g.id === guardId ? updatedGuard : g))
+    );
+
+    const activityEntry = appendActivity({
+      siteId: target.siteId,
+      guardName: target.name,
+      callsign: target.callsign,
+      type: 'ALERT',
+      message: clearing
+        ? 'Wellness alert cleared; unit resumed standard status'
+        : 'Wellness alert flagged — awaiting radio confirmation',
+    });
+
+    void authedFetch('/api/ops/guards/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        guards: [updatedGuard],
+        activityEntries: [activityEntry],
+      }),
+    }).catch(console.error);
+  };
+
+  const handleManualScanCheckpoint = (checkpointId: string) => {
+    const cp = checkpoints.find((c) => c.id === checkpointId);
+    if (!cp) return;
+    const assignedGuard =
+      siteGuards.find((g) => g.id === selectedGuardId) ??
+      siteGuards.find((g) => g.status !== GuardStatus.OFF_DUTY) ??
+      siteGuards[0];
+
+    const updatedCp: Checkpoint = {
+      ...cp,
+      lastScannedSecAgo: 0,
+      lastGuardName: assignedGuard?.name ?? cp.lastGuardName,
+      status: CheckpointStatus.VERIFIED,
+    };
+
+    setCheckpoints((prev) =>
+      prev.map((item) => (item.id === checkpointId ? updatedCp : item))
+    );
+
+    const activityEntry = appendActivity({
+      siteId: cp.siteId,
+      guardName: assignedGuard?.name ?? 'Supervisor',
+      callsign: assignedGuard?.callsign ?? 'CMD',
+      type: 'CHECKPOINT',
+      message: `Manual verification scan logged for ${cp.code} (${cp.label})`,
+    });
+
+    void authedFetch('/api/ops/checkpoints/scan', {
+      method: 'POST',
+      body: JSON.stringify({ checkpoint: updatedCp, activityEntry }),
+    }).catch(console.error);
+  };
+
+  const handleScanComplete = (submission: CheckpointScanSubmission) => {
+    const cp = checkpoints.find((c) => c.id === submission.checkpointId);
+    if (!cp) return;
+
+    const timeStr = formatClockNow();
+    const guard = guards.find((g) => g.id === submission.guardId);
+    const guardName = guard ? guard.name : 'Officer On Duty';
+
+    const updatedCp: Checkpoint = {
+      ...cp,
+      lastScannedSecAgo: 0,
+      lastGuardName: guardName,
+      status: CheckpointStatus.VERIFIED,
+    };
+
+    setCheckpoints((prev) =>
+      prev.map((c) => (c.id === submission.checkpointId ? updatedCp : c))
+    );
+
+    if (submission.guardId) {
+      setGuards((prev) =>
+        prev.map((g) => {
+          if (g.id === submission.guardId) {
+            return {
+              ...g,
+              lastCheckInSecAgo: 0,
+              notes: `QR Inspection verified at ${timeStr}`,
+            };
+          }
+          return g;
+        })
+      );
+    }
+
+    const checklist = submission.checklist ?? [];
+    const passedCount = checklist.filter((r: CheckpointInspectionItem) => r.passed).length;
+    const totalCount = checklist.length;
+    const gpsNote = submission.gpsVerified
+      ? `GPS verified (${Math.round(submission.distanceMeters ?? 0)}m from post)`
+      : 'Manual bypass scan';
+
+    const activityEntry = appendActivity({
+      siteId: cp.siteId,
+      guardName,
+      callsign: guard?.callsign ?? 'PATROL',
+      type: 'CHECKPOINT',
+      message: `QR Scanned ${cp.code} (${cp.label}). Task check: ${passedCount}/${totalCount} passed. ${gpsNote}.${submission.notes ? ` Note: "${submission.notes}"` : ''}`,
+    });
+
+    void authedFetch('/api/ops/checkpoints/scan', {
+      method: 'POST',
+      body: JSON.stringify({ checkpoint: updatedCp, activityEntry }),
+    }).catch(console.error);
+  };
+
+  const handleAddVisitor = (
+    visitorData: Omit<VisitorRecord, 'id' | 'checkedInAt' | 'status'>
+  ) => {
+    const newVisitor: VisitorRecord = {
+      ...visitorData,
+      id: `vis-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      siteId: activeSiteId,
+      checkedInAt: formatClockNow(),
+      status: 'ON_SITE',
+    };
+
+    setVisitors((prev) => [newVisitor, ...prev]);
+
+    appendActivity({
+      siteId: activeSiteId,
+      guardName: 'Gatehouse Officer',
+      callsign: 'GATE',
+      type: 'VISITOR',
+      message: `Badge #${newVisitor.badgeNumber} issued to ${newVisitor.visitorName} (${newVisitor.company || 'Private Visitor'}). Visiting: ${newVisitor.hostPerson}.${newVisitor.vehiclePlate ? ` Vehicle: ${newVisitor.vehiclePlate}` : ''}`,
+    });
+  };
+
+  const handleCheckOutVisitor = (visitorId: string) => {
+    const target = visitors.find((v) => v.id === visitorId);
+    if (!target) return;
+
+    setVisitors((prev) =>
+      prev.map((v) =>
+        v.id === visitorId
+          ? { ...v, status: 'CHECKED_OUT', checkedOutAt: formatClockNow() }
+          : v
+      )
+    );
+
+    appendActivity({
+      siteId: activeSiteId,
+      guardName: 'Gatehouse Officer',
+      callsign: 'GATE',
+      type: 'VISITOR',
+      message: `Visitor ${target.visitorName} surrendered badge #${target.badgeNumber} and checked out of facility.`,
+    });
+  };
+
+  const handleDenyVisitor = (visitorId: string, reason?: string) => {
+    const target = visitors.find((v) => v.id === visitorId);
+    if (!target) return;
+
+    setVisitors((prev) =>
+      prev.map((v) =>
+        v.id === visitorId
+          ? {
+              ...v,
+              status: 'DENIED_ENTRY',
+              notes: `${v.notes ? v.notes + ' | ' : ''}Access Denied: ${reason ?? 'Security refusal'}`,
+            }
+          : v
+      )
+    );
+
+    appendActivity({
+      siteId: activeSiteId,
+      guardName: 'Gate Security',
+      callsign: 'GATE',
+      type: 'ALERT',
+      message: `SECURITY GATE REFUSAL: ${target.visitorName} denied entry. Reason: ${reason ?? 'Security refusal'}`,
+    });
+  };
+
+  const handleAddPassDown = (
+    recordData: Omit<PassDownLogRecord, 'id' | 'loggedAt'>
+  ) => {
+    const newLog: PassDownLogRecord = {
+      ...recordData,
+      id: `pdl-${Date.now()}`,
+      loggedAt: formatClockNow(),
+    };
+
+    setPassDownLogs((prev) => [newLog, ...prev]);
+
+    appendActivity({
+      siteId: activeSiteId,
+      guardName: recordData.outgoingGuardName,
+      callsign: 'SHIFT',
+      type: 'PASSDOWN',
+      message: `Shift Handoff recorded: ${recordData.outgoingGuardName} -> ${recordData.incomingGuardName}. Keys: ${recordData.keysAccountedFor ? 'OK' : 'ISSUES'}, Radios: ${recordData.radiosAccountedFor ? 'OK' : 'ISSUES'}.`,
+    });
+  };
+
+  const handleIssueWeapon = (
+    weaponId: string,
+    guardId: string,
+    rounds: number,
+    notes: string
+  ) => {
+    const targetWeapon = armoryWeapons.find((w) => w.id === weaponId);
+    const targetGuard = guards.find((g) => g.id === guardId);
+    if (!targetWeapon) return;
+
+    const guardName = targetGuard ? targetGuard.name : 'Officer';
+
+    setArmoryWeapons((prev) =>
+      prev.map((w) =>
+        w.id === weaponId
+          ? {
+              ...w,
+              status: 'ISSUED',
+              assignedGuardId: guardId,
+              assignedGuardName: guardName,
+              ammunitionRounds: rounds,
+              issuedAt: formatClockNow(),
+              notes: notes || w.notes,
+            }
+          : w
+      )
+    );
+
+    appendActivity({
+      siteId: activeSiteId,
+      guardName,
+      callsign: targetGuard?.callsign ?? 'ARMORER',
+      type: 'ARMORY',
+      message: `ARMORY ISSUANCE: ${targetWeapon.weaponType} (SN: ${targetWeapon.serialNumber}) issued to ${guardName} with ${rounds} rounds of ammunition.`,
+    });
+  };
+
+  const handleReturnWeapon = (
+    weaponId: string,
+    condition: WeaponCondition,
+    notes: string
+  ) => {
+    const targetWeapon = armoryWeapons.find((w) => w.id === weaponId);
+    if (!targetWeapon) return;
+
+    setArmoryWeapons((prev) =>
+      prev.map((w) =>
+        w.id === weaponId
+          ? {
+              ...w,
+              status: 'IN_ARMORY',
+              assignedGuardId: undefined,
+              assignedGuardName: undefined,
+              issuedAt: undefined,
+              condition,
+              notes: notes ? `Returned: ${notes}` : w.notes,
+            }
+          : w
+      )
+    );
+
+    appendActivity({
+      siteId: activeSiteId,
+      guardName: 'Armory Supervisor',
+      callsign: 'ARMORER',
+      type: 'ARMORY',
+      message: `ARMORY RETURN: ${targetWeapon.weaponType} (SN: ${targetWeapon.serialNumber}) returned from ${targetWeapon.assignedGuardName ?? 'Officer'}. Condition: ${condition}.`,
+    });
+  };
+
+  const handleAddArmoryHandover = (
+    recordData: Omit<ArmoryHandoverLog, 'id' | 'loggedAt'>
+  ) => {
+    const newLog: ArmoryHandoverLog = {
+      ...recordData,
+      id: `ah-${Date.now()}`,
+      loggedAt: formatClockNow(),
+    };
+
+    setArmoryHandovers((prev) => [newLog, ...prev]);
+
+    appendActivity({
+      siteId: activeSiteId,
+      guardName: recordData.incomingArmorer,
+      callsign: 'ARMORER',
+      type: 'ARMORY',
+      message: `Shift Armory Handoff completed: ${recordData.outgoingArmorer} -> ${recordData.incomingArmorer}. ${recordData.weaponsAccountedTotal} firearms and ${recordData.ammunitionTotalRounds} rounds audited.`,
+    });
+  };
+
+  const handleExportBackup = () => {
+    const exportData = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      activeSiteId,
+      sites,
+      guards,
+      checkpoints,
+      incidents,
+      activity,
+      shifts,
+      sensors,
+      pushAlerts,
+      visitors,
+      passDownLogs,
+      isDark,
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `watchpost-backup-${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = (backupState: PersistedState) => {
+    if (backupState.sites) setSites(backupState.sites);
+    if (backupState.activeSiteId) setActiveSiteId(backupState.activeSiteId);
+    if (backupState.guards) setGuards(backupState.guards);
+    if (backupState.checkpoints) setCheckpoints(backupState.checkpoints);
+    if (backupState.incidents) setIncidents(backupState.incidents);
+    if (backupState.activity) setActivity(backupState.activity);
+    if (backupState.shifts) setShifts(backupState.shifts);
+    if (backupState.sensors) setSensors(backupState.sensors);
+    if (backupState.pushAlerts) setPushAlerts(backupState.pushAlerts);
+    if (backupState.visitors) setVisitors(backupState.visitors);
+    if (backupState.passDownLogs) setPassDownLogs(backupState.passDownLogs);
+    if (typeof backupState.isDark === 'boolean') setIsDark(backupState.isDark);
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(backupState));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleTriggerSampleOverdue = () => {
+    const candidate = siteGuards.find(
+      (g) =>
+        g.status === GuardStatus.ON_PATROL ||
+        g.status === GuardStatus.STATIONARY
+    );
+    if (!candidate) return;
+
+    const updatedGuard: Guard = {
+      ...candidate,
+      lastCheckInSecAgo: candidate.checkInIntervalSec + 45,
+      status: GuardStatus.OVERDUE_CHECKIN,
+      notes: 'Missed scheduled 15m check-in window.',
+    };
+
+    setGuards((prev) =>
+      prev.map((g) => (g.id === candidate.id ? updatedGuard : g))
+    );
+    setSelectedGuardId(candidate.id);
+    setSelectedCheckpointId(null);
+
+    const activityEntry = appendActivity({
+      siteId: candidate.siteId,
+      guardName: candidate.name,
+      callsign: candidate.callsign,
+      type: 'ALERT',
+      message: `Check-in timer exceeded for ${candidate.callsign}`,
+    });
+
+    void authedFetch('/api/ops/guards/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        guards: [updatedGuard],
+        activityEntries: [activityEntry],
+      }),
+    }).catch(console.error);
+  };
+
+  const handleTriggerSampleBreach = () => {
+    const armed = siteSensors.filter((s) => s.armed);
+    if (armed.length === 0) return;
+    const pick = armed[Math.floor(Math.random() * armed.length)];
+    triggerSensorAlert(pick.id);
+  };
+
+  const handleCreateIncident = (payload: {
+    title: string;
+    zone: string;
+    severity: IncidentSeverity;
+    reportedAt: string;
+    assignedGuardId: string;
+    description: string;
+    photoEvidence: IncidentPhoto[];
+  }) => {
+    const assignedGuard =
+      guards.find((g) => g.id === payload.assignedGuardId) ?? siteGuards[0];
+    const nextNum = 205 + incidents.length;
+    const coords = assignedGuard?.position ?? { x: 400, y: 250 };
+
+    const newIncident: Incident = {
+      id: `INC-${nextNum}`,
+      siteId: activeSiteId,
+      title: payload.title,
+      zone: payload.zone,
+      x: Math.min(740, Math.max(60, coords.x + 18)),
+      y: Math.min(440, Math.max(60, coords.y - 18)),
+      severity: payload.severity,
+      status: IncidentStatus.OPEN,
+      reportedAt: payload.reportedAt,
+      assignedGuardId: assignedGuard?.id ?? '',
+      assignedGuardName: assignedGuard?.name ?? 'Dispatch Officer',
+      description: payload.description,
+      photoEvidence: payload.photoEvidence,
+    };
+
+    setIncidents((prev) => [newIncident, ...prev]);
+
+    const activityEntry = appendActivity({
+      siteId: activeSiteId,
+      guardName: assignedGuard?.name ?? 'Dispatch Officer',
+      callsign: assignedGuard?.callsign ?? 'CMD',
+      type: 'INCIDENT',
+      message: `Logged ${newIncident.id} (${payload.severity}): ${payload.title}${
+        payload.photoEvidence.length > 0
+          ? ` [${payload.photoEvidence.length} photo${
+              payload.photoEvidence.length > 1 ? 's' : ''
+            }]`
+          : ''
+      }`,
+    });
+    setIncidentPrefill(null);
+
+    void authedFetch('/api/ops/incidents', {
+      method: 'POST',
+      body: JSON.stringify({ incident: newIncident, activityEntry }),
+    }).catch(console.error);
+  };
+
+  const handleUpdateIncidentStatus = (
+    incidentId: string,
+    nextStatus: IncidentStatus,
+    resolutionNote?: string
+  ) => {
+    setIncidents((prev) =>
+      prev.map((inc) =>
+        inc.id === incidentId
+          ? {
+              ...inc,
+              status: nextStatus,
+              resolutionNote: resolutionNote ?? inc.resolutionNote,
+            }
+          : inc
+      )
+    );
+
+    void authedFetch(`/api/ops/incidents/${encodeURIComponent(incidentId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: nextStatus, resolutionNote }),
+    }).catch(console.error);
+  };
+
+  const handleAcknowledgeAlert = (alertId: string) => {
+    const targetAlert = pushAlerts.find((a) => a.id === alertId);
+    if (!targetAlert) return;
+
+    const updatedAlert: PushAlert = {
+      ...targetAlert,
+      status: 'ACKNOWLEDGED',
+      acknowledgedByCallsigns:
+        targetAlert.acknowledgedByCallsigns.length > 0
+          ? targetAlert.acknowledgedByCallsigns
+          : targetAlert.targetGuardCallsigns.slice(0, 1),
+    };
+
+    setPushAlerts((prev) =>
+      prev.map((a) => (a.id === alertId ? updatedAlert : a))
+    );
+
+    const activityEntry = appendActivity({
+      siteId: targetAlert.siteId,
+      guardName: 'Patrol Response',
+      callsign: targetAlert.targetGuardCallsigns[0] ?? 'CMD',
+      type: 'DISPATCH',
+      message: `Acknowledged ${targetAlert.sensorCode} push alert in ${targetAlert.zone}`,
+    });
+
+    void authedFetch('/api/ops/alerts', {
+      method: 'POST',
+      body: JSON.stringify({ alert: updatedAlert, activityEntry }),
+    }).catch(console.error);
+  };
+
+  const handleDismissAlert = (alertId: string) => {
+    const targetAlert = pushAlerts.find((a) => a.id === alertId);
+    if (!targetAlert) return;
+    const updatedAlert: PushAlert = { ...targetAlert, status: 'DISMISSED' };
+    setPushAlerts((prev) =>
+      prev.map((a) => (a.id === alertId ? updatedAlert : a))
+    );
+
+    void authedFetch('/api/ops/alerts', {
+      method: 'POST',
+      body: JSON.stringify({ alert: updatedAlert }),
+    }).catch(console.error);
+  };
+
+  const handleConvertAlertToIncident = (alert: PushAlert) => {
+    setIncidentDefaultGuardId(alert.targetGuardIds[0] ?? null);
+    setIncidentPrefill({
+      title: alert.title,
+      zone: alert.zone,
+      severity:
+        alert.severity === 'CRITICAL'
+          ? IncidentSeverity.CRITICAL
+          : IncidentSeverity.HIGH,
+      description: `${alert.message} Sensor ${alert.sensorCode} triggered at ${alert.detectedAt}.`,
+      assignedGuardId: alert.targetGuardIds[0],
+    });
+    setIncidentModalOpen(true);
+  };
+
+  const handleUpdateShiftStatus = (shiftId: string, nextStatus: ShiftStatus) => {
+    const targetShift = shifts.find((s) => s.id === shiftId);
+    if (!targetShift) return;
+    const updatedShift: ShiftAssignment = { ...targetShift, status: nextStatus };
+
+    setShifts((prev) =>
+      prev.map((sh) => (sh.id === shiftId ? updatedShift : sh))
+    );
+
+    let updatedGuard: Guard | undefined;
+    setGuards((prev) =>
+      prev.map((g) => {
+        if (g.id !== targetShift.guardId) return g;
+        if (nextStatus === 'ACTIVE') {
+          updatedGuard = {
+            ...g,
+            status: g.routeId ? GuardStatus.ON_PATROL : GuardStatus.STATIONARY,
+            lastCheckInSecAgo: 0,
+            notes: `Clocked in for ${targetShift.shiftName} shift at ${formatClockNow()}`,
+          };
+          return updatedGuard;
+        }
+        if (nextStatus === 'COMPLETED') {
+          updatedGuard = {
+            ...g,
+            status: GuardStatus.OFF_DUTY,
+            notes: `Completed ${targetShift.shiftName} shift at ${formatClockNow()}`,
+          };
+          return updatedGuard;
+        }
+        return g;
+      })
+    );
+
+    void authedFetch('/api/ops/shifts', {
+      method: 'PATCH',
+      body: JSON.stringify({ shift: updatedShift, guard: updatedGuard }),
+    }).catch(console.error);
+  };
+
+  const handleRequestBrowserPush = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const perm = await Notification.requestPermission();
+      setBrowserPushPermission(perm);
+    } catch {
+      setBrowserPushPermission('denied');
+    }
+  };
+
+  const handleUpdateSite = (
+    siteId: SiteId,
+    updates: {
+      name: string;
+      address: string;
+      timezoneLabel: string;
+      latitude?: number;
+      longitude?: number;
+      zoneOptions: string[];
+    }
+  ) => {
+    const existing = sites[siteId];
+    if (!existing) return;
+    const updatedSite: SiteConfig = { ...existing, ...updates };
+    setSites((prev) => ({ ...prev, [siteId]: updatedSite }));
+
+    void authedFetch('/api/ops/sites', {
+      method: 'PUT',
+      body: JSON.stringify({ site: updatedSite }),
+    }).catch(console.error);
+  };
+
+  const handleCreateSite = (payload: {
+    name: string;
+    address: string;
+    timezoneLabel: string;
+    latitude?: number;
+    longitude?: number;
+    zoneOptions: string[];
+  }) => {
+    const newId = `site-${Date.now().toString(36)}`;
+    const primaryZone = payload.zoneOptions[0] ?? 'Main Gate';
+    const secondaryZone = payload.zoneOptions[1] ?? 'Perimeter';
+
+    const newSite: SiteConfig = {
+      id: newId,
+      name: payload.name,
+      address: payload.address,
+      timezoneLabel: payload.timezoneLabel,
+      latitude: payload.latitude,
+      longitude: payload.longitude,
+      buildings: [
+        {
+          id: `${newId}-b1`,
+          label: `${payload.name} Main Building`,
+          x: 140,
+          y: 110,
+          width: 320,
+          height: 180,
+          kind: 'warehouse',
+        },
+        {
+          id: `${newId}-b2`,
+          label: primaryZone,
+          x: 350,
+          y: 405,
+          width: 110,
+          height: 48,
+          kind: 'gatehouse',
+        },
+        {
+          id: `${newId}-b3`,
+          label: secondaryZone,
+          x: 510,
+          y: 140,
+          width: 170,
+          height: 150,
+          kind: 'parking',
+        },
+      ],
+      gates: [
+        {
+          id: `${newId}-g1`,
+          label: primaryZone,
+          x: 405,
+          y: 468,
+          orientation: 'horizontal',
+        },
+      ],
+      patrolRoutes: [
+        {
+          id: `${newId}-loop`,
+          name: 'Perimeter Patrol Loop',
+          waypoints: [
+            { x: 90, y: 75 },
+            { x: 710, y: 75 },
+            { x: 710, y: 380 },
+            { x: 90, y: 380 },
+          ],
+        },
+      ],
+      zoneOptions: payload.zoneOptions,
+    };
+
+    const guardId = `g-${Date.now().toString(36)}`;
+    const callsign = `S-${allSitesList.length + 1}1`;
+
+    const starterGuard: Guard = {
+      id: guardId,
+      callsign,
+      name: 'Alex Rivera',
+      badgeId: `WP-${4700 + guards.length}`,
+      role: 'Site Patrol Officer',
+      siteId: newId,
+      post: primaryZone,
+      initials: 'AR',
+      status: GuardStatus.ON_PATROL,
+      routeId: `${newId}-loop`,
+      waypointIndex: 0,
+      segmentProgress: 0.1,
+      position: { x: 150, y: 75 },
+      batteryPct: 95,
+      radioDbm: -56,
+      lastCheckInSecAgo: 60,
+      checkInIntervalSec: 900,
+      shiftWindow: '22:00–06:00',
+      notes: `Assigned to ${payload.name}.`,
+    };
+
+    const starterCheckpoints: Checkpoint[] = [
+      {
+        id: `cp-${newId}-1`,
+        code: 'CP-01',
+        label: `${primaryZone} Entry`,
+        zone: primaryZone,
+        siteId: newId,
+        x: 405,
+        y: 380,
+        lastScannedSecAgo: 180,
+        intervalSec: 1800,
+        lastGuardName: starterGuard.name,
+        status: CheckpointStatus.VERIFIED,
+      },
+      {
+        id: `cp-${newId}-2`,
+        code: 'CP-02',
+        label: `${secondaryZone} Corner`,
+        zone: secondaryZone,
+        siteId: newId,
+        x: 710,
+        y: 75,
+        lastScannedSecAgo: 420,
+        intervalSec: 1800,
+        lastGuardName: starterGuard.name,
+        status: CheckpointStatus.VERIFIED,
+      },
+    ];
+
+    const starterSensor: SensorNode = {
+      id: `sen-${newId}-1`,
+      code: 'PB-01',
+      label: `${secondaryZone} Perimeter Sensor`,
+      type: 'PERIMETER_BREACH',
+      zone: secondaryZone,
+      siteId: newId,
+      x: 710,
+      y: 220,
+      armed: true,
+    };
+
+    const starterShift: ShiftAssignment = {
+      id: `sh-${newId}-1`,
+      siteId: newId,
+      shiftName: 'Night',
+      window: '22:00–06:00',
+      post: primaryZone,
+      guardId,
+      guardName: starterGuard.name,
+      callsign,
+      status: 'ACTIVE',
+    };
+
+    setSites((prev) => ({ ...prev, [newId]: newSite }));
+    setGuards((prev) => [...prev, starterGuard]);
+    setCheckpoints((prev) => [...prev, ...starterCheckpoints]);
+    setSensors((prev) => [...prev, starterSensor]);
+    setShifts((prev) => [...prev, starterShift]);
+    setActiveSiteId(newId);
+    setSelectedGuardId(guardId);
+    setSelectedCheckpointId(null);
+
+    void authedFetch('/api/ops/sites', {
+      method: 'PUT',
+      body: JSON.stringify({
+        site: newSite,
+        starterGuards: [starterGuard],
+        starterCheckpoints,
+        starterSensors: [starterSensor],
+        starterShifts: [starterShift],
+      }),
+    }).catch(console.error);
+
+    void saveUserWorkspacePrefs(authUser.uid, { activeSiteId: newId }).catch(
+      console.error
+    );
+  };
+
+  const handleFetchSiteBriefing = async (coords?: {
+    latitude: number;
+    longitude: number;
+  }) => {
+    const res = await authedFetch('/api/maps/grounding', {
+      method: 'POST',
+      body: JSON.stringify({
+        siteId: activeSite.id,
+        siteName: activeSite.name,
+        address: activeSite.address,
+        latitude: coords?.latitude ?? activeSite.latitude,
+        longitude: coords?.longitude ?? activeSite.longitude,
+        queryType: 'site_intelligence',
+      }),
+    });
+    const briefing = (await res.json()) as SiteMapsBriefing;
+    setSiteBriefings((prev) => ({ ...prev, [activeSite.id]: briefing }));
+    await saveSiteBriefingToFirestore(authUser.uid, briefing);
+  };
+
+  const handleVerifyAddressWithMaps = async (payload: {
+    siteName: string;
+    address: string;
+    latitude?: number;
+    longitude?: number;
+  }): Promise<SiteMapsBriefing> => {
+    const res = await authedFetch('/api/maps/grounding', {
+      method: 'POST',
+      body: JSON.stringify({
+        siteName: payload.siteName,
+        address: payload.address,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+        queryType: 'verify_location',
+      }),
+    });
+    return (await res.json()) as SiteMapsBriefing;
+  };
+
+  const handleResetDemo = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    const defaults = getDefaultState();
+    setSites(defaults.sites);
+    setActiveSiteId(defaults.activeSiteId);
+    setGuards(defaults.guards);
+    setCheckpoints(defaults.checkpoints);
+    setIncidents(defaults.incidents);
+    setActivity(defaults.activity);
+    setShifts(defaults.shifts);
+    setSensors(defaults.sensors);
+    setPushAlerts(defaults.pushAlerts);
+    setVisitors(defaults.visitors);
+    setPassDownLogs(defaults.passDownLogs);
+    setArmoryWeapons(defaults.armoryWeapons);
+    setArmoryHandovers(defaults.armoryHandovers);
+    setSelectedGuardId('g-1');
+    setSelectedCheckpointId(null);
+
+    void authedFetch('/api/ops/bootstrap', {
+      method: 'POST',
+      body: JSON.stringify({ workspace: defaults, reset: true }),
+    }).catch(console.error);
+    void saveUserWorkspacePrefs(authUser.uid, {
+      activeSiteId: defaults.activeSiteId,
+    }).catch(console.error);
+  };
+
+  const handleToggleTheme = () => {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    void saveUserWorkspacePrefs(authUser.uid, { isDark: nextDark }).catch(
+      console.error
+    );
+  };
+
+  const handleToggleAutoSensorSim = () => {
+    const nextAuto = !autoSensorSim;
+    setAutoSensorSim(nextAuto);
+    void saveUserWorkspacePrefs(authUser.uid, { autoSensorSim: nextAuto }).catch(
+      console.error
+    );
+  };
+
+  const handleToggleSensorArmed = (sensorId: string) => {
+    const target = sensors.find((s) => s.id === sensorId);
+    if (!target) return;
+    const updated: SensorNode = { ...target, armed: !target.armed };
+    setSensors((prev) => prev.map((s) => (s.id === sensorId ? updated : s)));
+    void authedFetch('/api/ops/sensors', {
+      method: 'PATCH',
+      body: JSON.stringify({ sensor: updated }),
+    }).catch(console.error);
+  };
+
+  const handleSaveActiveSiteLocation = (updates: {
+    latitude: number;
+    longitude: number;
+    address?: string;
+  }) => {
+    handleUpdateSite(activeSite.id, {
+      name: activeSite.name,
+      address: updates.address?.trim() || activeSite.address,
+      timezoneLabel: activeSite.timezoneLabel,
+      latitude: updates.latitude,
+      longitude: updates.longitude,
+      zoneOptions: activeSite.zoneOptions,
+    });
+  };
+
+  const handleSignOut = () => {
+    idTokenRef.current = null;
+    void signOut(auth);
+  };
+
+  return (
+    <GoogleMapsProvider
+      isAuthenticated={Boolean(authUser)}
+      authedFetch={authedFetch}
+    >
+      <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        {mapsQuotaExceeded && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        )}
+
+        <div className="flex-1 flex min-w-0">
+          <Sidebar
+            sites={allSitesList}
+            activeSiteId={activeSiteId}
+            onSelectSite={handleSelectSite}
+            onOpenManageSites={() => setManageSitesModalOpen(true)}
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            openIncidentCount={openIncidentCount}
+            activeAlertCount={activeAlertCount}
+            overdueCount={overdueGuardCount}
+            isSimulating={isSimulating}
+            onToggleSimulation={() => setIsSimulating((s) => !s)}
+            onResetDemo={handleResetDemo}
+            isDark={isDark}
+            onToggleTheme={handleToggleTheme}
+            mobileOpen={mobileMenuOpen}
+            onCloseMobile={() => setMobileMenuOpen(false)}
+            operatorName={authUser.displayName}
+            operatorEmail={authUser.email}
+            onSignOut={handleSignOut}
+            onSiteVisitorCount={onSiteVisitorCount}
+            onOpenCloudSync={() => setCloudSyncModalOpen(true)}
+          />
+
+          <div className="flex-1 min-w-0 flex flex-col">
+            <TopBar
+              siteName={activeSite.name}
+              activeTab={activeTab}
+              onOpenMobileMenu={() => setMobileMenuOpen(true)}
+              onOpenCheckInModal={() => setCheckInModalOpen(true)}
+              onOpenIncidentModal={() => {
+                setIncidentDefaultGuardId(selectedGuardId);
+                setIncidentPrefill(null);
+                setIncidentModalOpen(true);
+              }}
+              onOpenScannerModal={() => {
+                setScannerCheckpointId(null);
+                setQrScannerModalOpen(true);
+              }}
+              onOpenCloudSync={() => setCloudSyncModalOpen(true)}
+            />
+
+            <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+              {activeTab === 'live' && (
+                <LiveOperationsView
+                  site={activeSite}
+                  guards={siteGuards}
+                  checkpoints={siteCheckpoints}
+                  incidents={siteIncidents}
+                  pushAlerts={sitePushAlerts}
+                  activity={siteActivity}
+                  siteBriefing={siteBriefings[activeSite.id]}
+                  selectedGuardId={selectedGuardId}
+                  selectedCheckpointId={selectedCheckpointId}
+                  onSelectGuard={(id) => {
+                    setSelectedGuardId(id);
+                    setSelectedCheckpointId(null);
+                  }}
+                  onSelectCheckpoint={(id) => {
+                    setSelectedCheckpointId(id);
+                    setSelectedGuardId(null);
+                  }}
+                  onSelectIncident={() => setActiveTab('incidents')}
+                  onVerifyCheckIn={handleVerifyCheckIn}
+                  onToggleAlert={handleToggleGuardAlert}
+                  onLogIncidentForGuard={(guardId) => {
+                    setIncidentDefaultGuardId(guardId);
+                    setIncidentPrefill(null);
+                    setIncidentModalOpen(true);
+                  }}
+                  onManualScanCheckpoint={handleManualScanCheckpoint}
+                  onTriggerSampleOverdue={handleTriggerSampleOverdue}
+                  onTriggerSampleBreach={handleTriggerSampleBreach}
+                  onFetchSiteBriefing={handleFetchSiteBriefing}
+                  onSaveSiteLocation={handleSaveActiveSiteLocation}
+                />
+              )}
+
+          {activeTab === 'roster' && (
+            <GuardRosterView
+              siteName={activeSite.name}
+              guards={siteGuards}
+              onVerifyCheckIn={handleVerifyCheckIn}
+              onToggleAlert={handleToggleGuardAlert}
+              onInspectOnMap={(guardId) => {
+                setSelectedGuardId(guardId);
+                setSelectedCheckpointId(null);
+                setActiveTab('live');
+              }}
+            />
+          )}
+
+          {activeTab === 'checkpoints' && (
+            <CheckpointsView
+              siteName={activeSite.name}
+              checkpoints={siteCheckpoints}
+              onManualScanCheckpoint={handleManualScanCheckpoint}
+              onOpenQrPrintModal={() => setQrPrintModalOpen(true)}
+              onOpenScannerModal={(cpId) => {
+                setScannerCheckpointId(cpId ?? null);
+                setQrScannerModalOpen(true);
+              }}
+            />
+          )}
+
+          {activeTab === 'visitors' && (
+            <VisitorsView
+              site={activeSite}
+              visitors={siteVisitors}
+              onAddVisitor={handleAddVisitor}
+              onCheckOutVisitor={handleCheckOutVisitor}
+              onDenyVisitor={handleDenyVisitor}
+            />
+          )}
+
+          {activeTab === 'passdown' && (
+            <PassDownView
+              site={activeSite}
+              guards={siteGuards}
+              passDownLogs={sitePassDownLogs}
+              onAddPassDown={handleAddPassDown}
+            />
+          )}
+
+          {activeTab === 'armory' && (
+            <ArmoryView
+              site={activeSite}
+              weapons={armoryWeapons.filter((w) => w.siteId === activeSiteId)}
+              handovers={armoryHandovers.filter((h) => h.siteId === activeSiteId)}
+              guards={siteGuards}
+              onIssueWeapon={handleIssueWeapon}
+              onReturnWeapon={handleReturnWeapon}
+              onAddArmoryHandover={handleAddArmoryHandover}
+            />
+          )}
+
+          {activeTab === 'alerts' && (
+            <PushAlertsView
+              siteName={activeSite.name}
+              sensors={siteSensors}
+              alerts={sitePushAlerts}
+              guards={siteGuards}
+              browserPushPermission={browserPushPermission}
+              autoSensorSim={autoSensorSim}
+              onRequestBrowserPush={handleRequestBrowserPush}
+              onToggleSensorArmed={handleToggleSensorArmed}
+              onToggleAutoSensorSim={handleToggleAutoSensorSim}
+              onTriggerSensorAlert={triggerSensorAlert}
+              onAcknowledgeAlert={handleAcknowledgeAlert}
+              onDismissAlert={handleDismissAlert}
+              onConvertToIncident={handleConvertAlertToIncident}
+            />
+          )}
+
+          {activeTab === 'incidents' && (
+            <IncidentsView
+              siteName={activeSite.name}
+              incidents={siteIncidents}
+              onOpenLogIncident={() => {
+                setIncidentDefaultGuardId(selectedGuardId);
+                setIncidentPrefill(null);
+                setIncidentModalOpen(true);
+              }}
+              onUpdateIncidentStatus={handleUpdateIncidentStatus}
+            />
+          )}
+
+          {activeTab === 'shifts' && (
+            <ShiftsView
+              siteName={activeSite.name}
+              shifts={siteShifts}
+              onUpdateShiftStatus={handleUpdateShiftStatus}
+            />
+          )}
+
+          {activeTab === 'reports' && (
+            <ReportsView
+              activeSite={activeSite}
+              allSites={allSitesList}
+              guards={guards}
+              checkpoints={checkpoints}
+              incidents={incidents}
+              shifts={shifts}
+              pushAlerts={pushAlerts}
+              activity={activity}
+              visitors={visitors}
+              passDownLogs={passDownLogs}
+            />
+          )}
+        </main>
+      </div>
+      </div>
+
+      {/* Real-time Push Alert Toast Overlay */}
+      <PushAlertBanner
+        alerts={sitePushAlerts}
+        onAcknowledge={handleAcknowledgeAlert}
+        onDismiss={handleDismissAlert}
+        onConvertToIncident={handleConvertAlertToIncident}
+      />
+
+      {/* Modals */}
+      <LogIncidentModal
+        isOpen={incidentModalOpen}
+        site={activeSite}
+        guards={siteGuards}
+        defaultGuardId={incidentDefaultGuardId}
+        prefill={incidentPrefill}
+        onClose={() => {
+          setIncidentModalOpen(false);
+          setIncidentPrefill(null);
+        }}
+        onSubmit={handleCreateIncident}
+      />
+
+      <DispatchCheckInModal
+        isOpen={checkInModalOpen}
+        site={activeSite}
+        guards={siteGuards}
+        onClose={() => setCheckInModalOpen(false)}
+        onDispatchCheckIn={handleDispatchCheckIn}
+      />
+
+      <ManageSitesModal
+        isOpen={manageSitesModalOpen}
+        sites={allSitesList}
+        activeSiteId={activeSiteId}
+        onClose={() => setManageSitesModalOpen(false)}
+        onUpdateSite={handleUpdateSite}
+        onCreateSite={handleCreateSite}
+        onVerifyAddressWithMaps={handleVerifyAddressWithMaps}
+      />
+
+      {qrPrintModalOpen && (
+        <CheckpointQrPrintModal
+          site={activeSite}
+          checkpoints={siteCheckpoints}
+          onClose={() => setQrPrintModalOpen(false)}
+        />
+      )}
+
+      {qrScannerModalOpen && (
+        <CheckpointScannerModal
+          site={activeSite}
+          checkpoints={siteCheckpoints}
+          guards={siteGuards}
+          preselectedCheckpointId={scannerCheckpointId}
+          onScanComplete={handleScanComplete}
+          onClose={() => {
+            setQrScannerModalOpen(false);
+            setScannerCheckpointId(null);
+          }}
+        />
+      )}
+
+      {cloudSyncModalOpen && (
+        <CloudSyncStatusModal
+          authUser={authUser}
+          lastSavedAt={lastSavedAt}
+          onManualSync={async () => {
+            setLastSavedAt(formatClockNow());
+          }}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
+          onResetToDefaults={handleResetDemo}
+          onClose={() => setCloudSyncModalOpen(false)}
+        />
+      )}
+
+      <OfflineIndicator />
+      </div>
+    </GoogleMapsProvider>
+  );
+}

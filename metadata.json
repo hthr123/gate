@@ -1,0 +1,8 @@
+{
+  "name": "Remix Watchpost",
+  "description": "Security guard patrol monitoring, live checkpoint compliance, and incident dispatch console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
