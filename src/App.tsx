@@ -30,6 +30,7 @@ import { VisitorsView } from './components/VisitorsView';
 import { VehiclesView } from './components/VehiclesView';
 import { GatehouseView } from './components/GatehouseView';
 import { AssignedGatehousePortal, type AssignedGatehouseSite } from './components/AssignedGatehousePortal';
+import { AssignedGuardPortal, type AssignedGuardSite } from './components/AssignedGuardPortal';
 import {
   INITIAL_ACTIVITY,
   INITIAL_ARMORY_HANDOVERS,
@@ -160,6 +161,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [assignedGatehouseSite, setAssignedGatehouseSite] = useState<AssignedGatehouseSite | null>(null);
+  const [assignedGuardSite, setAssignedGuardSite] = useState<AssignedGuardSite | null>(null);
   const idTokenRef = useRef<string | null>(null);
 
   const [sites, setSites] = useState<Record<SiteId, SiteConfig>>(initial.sites);
@@ -378,7 +380,9 @@ export default function App() {
           const assignedResponse = await authedFetch('/api/ops/assigned-sites');
           const assignedData = await assignedResponse.json() as { sites?: Array<AssignedGatehouseSite> };
           const gatehouseAssignment = (assignedData.sites ?? []).find((site) => site.role === 'gatehouse_operator');
+          const guardAssignment = (assignedData.sites ?? []).find((site) => site.role === 'guard' || site.role === 'site_supervisor');
           if (gatehouseAssignment) setAssignedGatehouseSite(gatehouseAssignment);
+          else if (guardAssignment) setAssignedGuardSite(guardAssignment as AssignedGuardSite);
           // A newly authenticated account must start with an empty real workspace.
           // Demo seed data remains a local prototype experience and is never uploaded
           // automatically into a user's operational database.
