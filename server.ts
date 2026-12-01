@@ -31,6 +31,7 @@ import {
   createAssignedIncidentRecord,
   resolveAssignedIncident,
   setAssignedSensorArmed,
+  acknowledgeAssignedAlert,
   checkInAssignedVisitor,
   checkOutAssignedVisitor,
   createAssignedPassDown,
@@ -595,6 +596,47 @@ async function startServer() {
   });
 
 
+
+
+
+  // Assigned site supervisors may acknowledge an active alert at their site.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/alerts/:alertId/acknowledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const alertId = String(req.params.alertId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !alertId.trim() || alertId.length > 160) {
+        res.status(400).json({ error: 'A valid alert identifier is required.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'alert_manage'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may manage alerts.' });
+        return;
+      }
+      await acknowledgeAssignedAlert(
+        context.ownerUid, req.user!.uid, context.siteId, alertId
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to acknowledge alerts at this site.' });
+        return;
+      }
+      if (message.includes('Active alert not found')) {
+        res.status(404).json({ error: 'Active alert not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned alert acknowledgement error:', error);
+      res.status(400).json({ error: 'Unable to acknowledge alert.' });
+    }
+  });
 
 
   // Assigned site supervisors may arm/disarm an existing sensor, but cannot
