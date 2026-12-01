@@ -17,6 +17,7 @@ const TAB_LABELS: Record<NavTab, string> = {
   roster: 'Guard Roster',
   checkpoints: 'Checkpoints & Tours',
   visitors: 'Gatehouse & Visitor Access',
+  vehicles: 'Vehicle Management',
   armory: 'Armory & Firearm Logistics',
   passdown: 'Shift Pass-Down Log',
   alerts: 'Push Alerts & Sensors',
