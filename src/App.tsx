@@ -1946,7 +1946,7 @@ export default function App() {
           {activeTab === 'armory' && (
             <ArmoryView
               site={activeSite}
-              weapons={armoryWeapons.filter((w) => w.siteId === activeSiteId)}
+              weapons={armoryWeapons}
               handovers={armoryHandovers.filter((h) => h.siteId === activeSiteId)}
               guards={siteGuards}
               onIssueWeapon={handleIssueWeapon}
