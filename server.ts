@@ -1,4 +1,5 @@
 import {
+  assignOwnedSiteToClient,
   createClientForCompany,
   createCompanyForUser,
   listClientsForCompany,
@@ -165,6 +166,29 @@ async function startServer() {
       }
       console.error('POST /api/organisations/:companyId/clients error:', error);
       res.status(400).json({ error: 'Unable to create client with the supplied details.' });
+    }
+  });
+
+
+  app.put('/api/organisations/:companyId/clients/:clientId/sites/:siteId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const clientId = Number(req.params.clientId);
+      const siteId = req.params.siteId;
+      const site = await assignOwnedSiteToClient(req.user!.uid, companyId, clientId, siteId);
+      res.json({ site });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission') || message.includes('not owned')) {
+        res.status(403).json({ error: 'You are not authorised to assign this site.' });
+        return;
+      }
+      if (message.includes('not found')) {
+        res.status(404).json({ error: 'Site or client not found.' });
+        return;
+      }
+      console.error('PUT /api/organisations/:companyId/clients/:clientId/sites/:siteId error:', error);
+      res.status(400).json({ error: 'Unable to assign site.' });
     }
   });
 
