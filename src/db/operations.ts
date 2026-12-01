@@ -332,6 +332,47 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
   }
 }
 
+
+/**
+ * Returns only one assigned site from its owner's workspace. Site IDs are
+ * unique per owner, and the owner UID is resolved from the exact site primary
+ * key before this function is called. Guard users never receive armory data.
+ */
+export async function loadWorkspaceForAssignedSite(
+  ownerUid: string,
+  siteId: string,
+  role: 'site_supervisor' | 'guard'
+): Promise<WorkspacePayload | null> {
+  if (!ownerUid || !siteId) throw new Error('A valid site owner and site are required.');
+  const workspace = await loadWorkspaceForUser(ownerUid);
+  if (!workspace || !workspace.sites[siteId]) return null;
+
+  const onlySite = <T extends { siteId: string }>(records: T[]) =>
+    records.filter((record) => record.siteId === siteId);
+
+  return {
+    sites: { [siteId]: workspace.sites[siteId] },
+    guards: onlySite(workspace.guards),
+    checkpoints: onlySite(workspace.checkpoints),
+    incidents: onlySite(workspace.incidents),
+    activity: onlySite(workspace.activity),
+    shifts: onlySite(workspace.shifts),
+    sensors: onlySite(workspace.sensors),
+    pushAlerts: onlySite(workspace.pushAlerts),
+    briefings: workspace.briefings?.[siteId]
+      ? { [siteId]: workspace.briefings[siteId] }
+      : {},
+    visitors: onlySite(workspace.visitors ?? []),
+    passDownLogs: onlySite(workspace.passDownLogs ?? []),
+    armoryWeapons: role === 'site_supervisor'
+      ? onlySite(workspace.armoryWeapons ?? [])
+      : [],
+    armoryHandovers: role === 'site_supervisor'
+      ? onlySite(workspace.armoryHandovers ?? [])
+      : [],
+  };
+}
+
 export async function bootstrapWorkspaceForUser(
   uid: string,
   payload: WorkspacePayload,
