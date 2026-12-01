@@ -2,7 +2,12 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { registeredVehicles, vehicleMovements, sites } from './schema.ts';
 
-async function assertOwnedSite(ownerUid: string, siteId: string) {\n  const [site] = await db.select({ siteId: sites.siteId }).from(sites).where(and(eq(sites.ownerUid, ownerUid), eq(sites.siteId, siteId))).limit(1);\n  if (!site) throw new Error('Site not found in this workspace.');\n}\n\nfunction cleanPlate(value: string) {
+async function assertOwnedSite(ownerUid: string, siteId: string) {
+  const [site] = await db.select({ siteId: sites.siteId }).from(sites).where(and(eq(sites.ownerUid, ownerUid), eq(sites.siteId, siteId))).limit(1);
+  if (!site) throw new Error('Site not found in this workspace.');
+}
+
+function cleanPlate(value: string) {
   return value.trim().toUpperCase().replace(/[\s-]+/g, '');
 }
 
@@ -24,7 +29,8 @@ export async function registerVehicle(ownerUid: string, actorUid: string, siteId
   organisation?: string; authorisedDrivers?: string[]; photographUrl?: string;
   validFrom?: string | null; validUntil?: string | null; notes?: string;
 }) {
-  await assertOwnedSite(ownerUid, siteId);\n  const plateNumber = input.plateNumber.trim().toUpperCase();
+  await assertOwnedSite(ownerUid, siteId);
+  const plateNumber = input.plateNumber.trim().toUpperCase();
   const plateNormalized = cleanPlate(plateNumber);
   const required = [plateNumber, input.make, input.model, input.colour, input.registeredOwner];
   if (!ownerUid || !actorUid || !siteId || required.some((v) => typeof v !== 'string' || !v.trim() || v.length > 160) ||
@@ -53,7 +59,8 @@ export async function registerVehicle(ownerUid: string, actorUid: string, siteId
 }
 
 export async function setRegisteredVehicleStatus(ownerUid: string, actorUid: string, siteId: string, vehicleId: number, status: 'active' | 'suspended' | 'expired') {
-  await assertOwnedSite(ownerUid, siteId);\n  const [vehicle] = await db.update(registeredVehicles).set({
+  await assertOwnedSite(ownerUid, siteId);
+  const [vehicle] = await db.update(registeredVehicles).set({
     status, updatedByUid: actorUid, updatedAt: new Date(),
   }).where(and(
     eq(registeredVehicles.id, vehicleId), eq(registeredVehicles.ownerUid, ownerUid),
@@ -67,7 +74,8 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
   plateNumber: string; direction: 'entry' | 'exit'; driverName: string;
   visitorName?: string; hostPerson?: string; purpose?: string; notes?: string;
 }) {
-  await assertOwnedSite(ownerUid, siteId);\n  const plateNormalized = cleanPlate(input.plateNumber);
+  await assertOwnedSite(ownerUid, siteId);
+  const plateNormalized = cleanPlate(input.plateNumber);
   if (!ownerUid || !actorUid || !siteId || !plateNormalized || plateNormalized.length > 24 ||
       !['entry', 'exit'].includes(input.direction) ||
       typeof input.driverName !== 'string' || !input.driverName.trim() || input.driverName.length > 160 ||
