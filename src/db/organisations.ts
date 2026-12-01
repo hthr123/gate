@@ -634,6 +634,17 @@ export async function assignUserToCompany(
     }
     const [target] = await tx.select({ uid: users.uid }).from(users).where(eq(users.uid, targetUid)).limit(1);
     if (!target) throw new Error('Watchpost user not found.');
+    const [existingMembership] = await tx.select({
+      role: companyMemberships.role, status: companyMemberships.status,
+    }).from(companyMemberships).where(and(
+      eq(companyMemberships.companyId, companyId), eq(companyMemberships.userUid, targetUid),
+    )).limit(1);
+    if (existingMembership?.role === 'company_owner') {
+      throw new Error('The company owner membership cannot be changed through team administration.');
+    }
+    if (existingMembership?.status === 'active' && !canManageCompanyRole(actor.role, existingMembership.role)) {
+      throw new Error('You do not have permission to change this member\'s current role.');
+    }
     const [membership] = await tx.insert(companyMemberships).values({
       companyId, userUid: targetUid, role: targetRole, status: 'active', updatedAt: new Date(),
     }).onConflictDoUpdate({
