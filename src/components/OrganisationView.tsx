@@ -38,6 +38,8 @@ interface SiteAssignmentOption {
   status: string;
   assignedAt: string;
 }
+interface CompanyMemberOption { id:number; userUid:string; email:string; displayName?:string|null; role:string; status:string; createdAt:string; }
+interface CompanyMembershipEventOption { id:number; membershipId:number|null; action:'assigned'|'revoked'; actorUid?:string|null; targetUid?:string|null; role:string; occurredAt:string; }
 interface SiteAssignmentEventOption {
   id: number;
   assignmentId: number;
@@ -72,6 +74,10 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [companySites, setCompanySites] = useState<CompanySiteOption[]>([]);
   const [siteAssignments, setSiteAssignments] = useState<SiteAssignmentOption[]>([]);
   const [siteAssignmentEvents, setSiteAssignmentEvents] = useState<SiteAssignmentEventOption[]>([]);
+  const [companyMembers, setCompanyMembers] = useState<CompanyMemberOption[]>([]);
+  const [companyMembershipEvents, setCompanyMembershipEvents] = useState<CompanyMembershipEventOption[]>([]);
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberRole, setMemberRole] = useState('area_manager');
   const [assignmentEmail, setAssignmentEmail] = useState('');
   const [assignmentSitePk, setAssignmentSitePk] = useState('');
   const [assignmentRole, setAssignmentRole] = useState<'site_supervisor' | 'guard'>('guard');
@@ -175,6 +181,56 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   }, [authFetch, selectedCompanyId, canAdministerCompany]);
 
   useEffect(() => { void loadSiteAssignmentEvents(); }, [loadSiteAssignmentEvents]);
+
+  const loadCompanyMembers = useCallback(async () => {
+    if (!selectedCompanyId || !canAdministerCompany) { setCompanyMembers([]); setCompanyMembershipEvents([]); return; }
+    try {
+      const [membersResponse, eventsResponse] = await Promise.all([
+        authFetch(`/api/organisations/${selectedCompanyId}/members`),
+        authFetch(`/api/organisations/${selectedCompanyId}/membership-events`),
+      ]);
+      const [membersData, eventsData] = await Promise.all([membersResponse.json(), eventsResponse.json()]);
+      if (!membersResponse.ok) throw new Error(membersData.error || 'Unable to load company team.');
+      if (!eventsResponse.ok) throw new Error(eventsData.error || 'Unable to load membership history.');
+      setCompanyMembers(Array.isArray(membersData.members) ? membersData.members : []);
+      setCompanyMembershipEvents(Array.isArray(eventsData.events) ? eventsData.events : []);
+    } catch (err) {
+      setCompanyMembers([]); setCompanyMembershipEvents([]);
+      setError(err instanceof Error ? err.message : 'Unable to load company team.');
+    }
+  }, [authFetch, selectedCompanyId, canAdministerCompany]);
+
+  useEffect(() => { void loadCompanyMembers(); }, [loadCompanyMembers]);
+
+  const submitCompanyMember = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedCompanyId || !memberEmail.trim()) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/members`, {
+        method: 'POST', body: JSON.stringify({ email: memberEmail.trim(), role: memberRole }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to add company member.');
+      setMemberEmail(''); await loadCompanyMembers();
+      setNotice('Existing verified Watchpost user added to the company team.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to add company member.'); }
+    finally { setBusy(false); }
+  };
+
+  const revokeCompanyMember = async (membershipId: number) => {
+    if (!selectedCompanyId) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/members/${membershipId}`, { method:'DELETE' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to revoke company membership.');
+      await loadCompanyMembers();
+      setNotice('Company membership revoked; its audit history was retained.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to revoke company membership.'); }
+    finally { setBusy(false); }
+  };
+
 
 
   const submitSiteAssignment = async (event: FormEvent) => {
@@ -368,7 +424,34 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
           </section>
         </div>
 
-        {selectedCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        
+        {selectedCompany && canAdministerCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">Company team</h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Add existing verified Watchpost accounts and manage company roles. This is not an email invitation and does not by itself grant site operational access.</p>
+          <form onSubmit={submitCompanyMember} className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px_auto]">
+            <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Existing user email
+              <input type="email" className={inputClass+' mt-1'} value={memberEmail} onChange={(e)=>setMemberEmail(e.target.value)} required placeholder="colleague@example.com" />
+            </label>
+            <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Company role
+              <select className={inputClass+' mt-1'} value={memberRole} onChange={(e)=>setMemberRole(e.target.value)}>
+                {selectedCompany.role === 'company_owner' && <option value="system_admin">System administrator</option>}
+                {['company_owner','system_admin'].includes(selectedCompany.role) && <option value="operations_manager">Operations manager</option>}
+                <option value="area_manager">Area manager</option><option value="hr_officer">HR officer</option><option value="finance_officer">Finance officer</option>
+              </select>
+            </label>
+            <div className="flex items-end"><button className={buttonClass} disabled={busy || !memberEmail.trim()}><Plus className="h-4 w-4"/> Add member</button></div>
+          </form>
+          <div className="mt-4 space-y-2">
+            {companyMembers.length === 0 ? <p className="text-sm text-slate-500">No company team memberships found.</p> : companyMembers.map((member) => <div key={member.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
+              <div><div className="text-sm font-medium text-slate-900 dark:text-white">{member.displayName || member.email}</div><div className="mt-1 text-xs text-slate-500">{member.email} · {member.role.replaceAll('_',' ')} · {member.status}</div></div>
+              {member.status === 'active' && member.role !== 'company_owner' && <button type="button" onClick={()=>void revokeCompanyMember(member.id)} disabled={busy} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Revoke</button>}
+            </div>)}
+          </div>
+          <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700"><h3 className="text-sm font-semibold text-slate-900 dark:text-white">Membership audit history</h3>
+            <div className="mt-3 space-y-2">{companyMembershipEvents.length === 0 ? <p className="text-xs text-slate-500">No membership events recorded.</p> : companyMembershipEvents.map((event)=><div key={event.id} className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700"><div className="font-medium text-slate-800 dark:text-slate-100">{event.action} · {event.role.replaceAll('_',' ')}</div><div className="mt-1 text-slate-500">Target UID: {event.targetUid || 'Unavailable'} · Actor UID: {event.actorUid || 'Unavailable'} · {new Date(event.occurredAt).toLocaleString()}</div></div>)}</div>
+          </div>
+        </section>}
+{selectedCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-base font-semibold text-slate-900 dark:text-white">{selectedCompany.name} — clients</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Client organisations are kept within this security company.</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">{clients.length} clients</span></div>
           <div className="mt-4 grid gap-5 lg:grid-cols-2">
             <div className="space-y-2">
