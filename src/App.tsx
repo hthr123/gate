@@ -227,7 +227,7 @@ export default function App() {
   const authedFetch = useCallback(
     async (input: string, init: RequestInit = {}) => {
       if (DEMO_MODE) {
-        const path = typeof input === 'string' ? input : input.toString();
+        const path = input;
         let payload: Record<string, unknown> = { ok: true };
         if (path.endsWith('/api/organisations')) payload = { companies: [] };
         else if (/\/api\/organisations\/\d+\/clients$/.test(path)) payload = { clients: [] };
