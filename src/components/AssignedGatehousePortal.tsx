@@ -9,7 +9,7 @@ export interface AssignedGatehouseSite {
   name: string;
   address: string;
   timezoneLabel: string;
-  role: 'gatehouse_operator' | 'site_supervisor';
+  role: 'gatehouse_operator' | 'site_supervisor' | 'guard';
 }
 interface Props {
   assignedSite: AssignedGatehouseSite;
