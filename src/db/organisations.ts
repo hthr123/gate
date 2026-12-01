@@ -7,6 +7,7 @@ import {
   companyCurrencies,
   sites,
   siteAssignments,
+  siteAssignmentEvents,
   users,
 } from './schema.ts';
 
@@ -460,6 +461,13 @@ export async function assignUserToCompanySite(
         updatedAt: new Date(),
       },
     }).returning();
+    await tx.insert(siteAssignmentEvents).values({
+      assignmentId: assignment.id,
+      action: 'assigned',
+      actorUid,
+      targetUid,
+      role,
+    });
     return assignment;
   });
 }
@@ -487,7 +495,11 @@ export async function revokeCompanySiteAssignment(
   if (!membership) throw new Error('You do not have permission to manage site assignments.');
 
   return db.transaction(async (tx) => {
-    const [belongsToCompany] = await tx.select({ id: siteAssignments.id })
+    const [belongsToCompany] = await tx.select({
+      id: siteAssignments.id,
+      targetUid: siteAssignments.userUid,
+      role: siteAssignments.role,
+    })
       .from(siteAssignments)
       .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
       .where(and(
@@ -510,6 +522,13 @@ export async function revokeCompanySiteAssignment(
       ))
       .returning({ id: siteAssignments.id });
     if (!revoked) throw new Error('Site assignment not found or already revoked.');
+    await tx.insert(siteAssignmentEvents).values({
+      assignmentId,
+      action: 'revoked',
+      actorUid,
+      targetUid: belongsToCompany.targetUid,
+      role: belongsToCompany.role as 'site_supervisor' | 'guard',
+    });
     return revoked;
   });
 }
