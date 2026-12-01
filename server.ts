@@ -26,6 +26,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
+import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
   bootstrapWorkspaceForUser,
@@ -560,9 +561,9 @@ async function startServer() {
   });
 
 
-  // Assigned guards and supervisors can record a scan against an existing
-  // checkpoint. The checkpoint configuration itself is never accepted here.
-  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/scan', requireAuth, async (req: AuthRequest, res) => {
+  // Supervisors rotate a high-entropy per-checkpoint secret. The raw secret is
+  // returned once for programming an NFC tag or QR label; only its SHA-256 hash is stored.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/credential', requireAuth, async (req: AuthRequest, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const sitePk = Number(req.params.sitePk);
@@ -570,12 +571,63 @@ async function startServer() {
       if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
           !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
           !checkpointId.trim() || checkpointId.length > 160) {
-        res.status(400).json({ error: 'Invalid site or checkpoint identifier.' });
+        res.status(400).json({ error: 'Invalid site or checkpoint identifier.' }); return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'checkpoint_configure'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may provision checkpoint tags.' }); return;
+      }
+      const result = await rotateCheckpointCredential(
+        context.ownerUid, req.user!.uid, context.siteId, checkpointId
+      );
+      res.status(201).json({
+        credential: result.credential,
+        createdAt: result.createdAt.toISOString(),
+        warning: 'Copy this credential into the NFC tag or QR label now. It cannot be retrieved again.',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to provision checkpoints at this site.' }); return;
+      }
+      if (message.includes('Checkpoint not found')) {
+        res.status(404).json({ error: 'Checkpoint not found at this site.' }); return;
+      }
+      console.error('POST checkpoint credential error:', error);
+      res.status(400).json({ error: 'Unable to provision checkpoint credential.' });
+    }
+  });
+
+  // Assigned guards and supervisors can record a scan against an existing
+  // checkpoint. The checkpoint configuration itself is never accepted here.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/scan', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const checkpointId = String(req.params.checkpointId || '');
+      const credential = req.body?.credential;
+      const method = req.body?.method;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !checkpointId.trim() || checkpointId.length > 160 ||
+          typeof credential !== 'string' || credential.length > 128 ||
+          !['NFC', 'QR'].includes(method)) {
+        res.status(400).json({ error: 'Provide a valid checkpoint credential and NFC or QR scan method.' });
         return;
       }
       const context = await resolveAssignedSiteContext(
         req.user!.uid, companyId, sitePk, 'checkpoint_scan'
       );
+      const credentialValid = await verifyCheckpointCredential(
+        context.ownerUid, context.siteId, checkpointId, credential
+      );
+      if (!credentialValid) {
+        res.status(403).json({ error: 'Checkpoint credential is invalid, revoked or belongs to another site.' });
+        return;
+      }
       await recordAssignedCheckpointScan(
         context.ownerUid, req.user!.uid, context.siteId, checkpointId
       );
