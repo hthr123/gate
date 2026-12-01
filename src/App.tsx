@@ -283,6 +283,7 @@ export default function App() {
       }
 
       setAuthUser(user);
+      setIsSimulating(false);
       setAuthReady(true);
 
       try {
@@ -320,11 +321,24 @@ export default function App() {
         if (cancelled) return;
 
         if (data.empty) {
-          const seed = getDefaultState();
-          await authedFetch('/api/ops/bootstrap', {
-            method: 'POST',
-            body: JSON.stringify({ workspace: seed, reset: false }),
-          });
+          // A newly authenticated account must start with an empty real workspace.
+          // Demo seed data remains a local prototype experience and is never uploaded
+          // automatically into a user's operational database.
+          setSites({});
+          setActiveSiteId('');
+          setGuards([]);
+          setCheckpoints([]);
+          setIncidents([]);
+          setActivity([]);
+          setShifts([]);
+          setSensors([]);
+          setPushAlerts([]);
+          setVisitors([]);
+          setPassDownLogs([]);
+          setArmoryWeapons([]);
+          setArmoryHandovers([]);
+          setSiteBriefings({});
+          setIsSimulating(false);
         } else if (data.workspace) {
           const ws = data.workspace;
           if (ws.sites && Object.keys(ws.sites).length > 0) {
