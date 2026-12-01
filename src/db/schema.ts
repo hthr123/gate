@@ -506,6 +506,38 @@ export const vehicleMovements = pgTable(
   ]
 );
 
+
+export const temporaryVehicleAuthorisations = pgTable(
+  'temporary_vehicle_authorisations',
+  {
+    id: serial('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    siteId: text('site_id').notNull(),
+    plateNumber: text('plate_number').notNull(),
+    plateNormalized: text('plate_normalized').notNull(),
+    driverName: text('driver_name').notNull(),
+    visitorName: text('visitor_name'),
+    hostPerson: text('host_person').notNull(),
+    purpose: text('purpose').notNull(),
+    receptionContactName: text('reception_contact_name').notNull(),
+    approvalMethod: text('approval_method').notNull().default('phone'),
+    approvedByUid: text('approved_by_uid').references(() => users.uid, { onDelete: 'set null' }),
+    status: text('status').notNull().default('active'),
+    validFrom: timestamp('valid_from').defaultNow().notNull(),
+    validUntil: timestamp('valid_until').notNull(),
+    entriesAllowed: integer('entries_allowed').notNull().default(1),
+    entriesUsed: integer('entries_used').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('temporary_vehicle_auth_owner_site_plate_idx').on(table.ownerUid, table.siteId, table.plateNormalized, table.status),
+    check('temporary_vehicle_auth_method_check', sql`${table.approvalMethod} IN ('phone', 'digital')`),
+    check('temporary_vehicle_auth_status_check', sql`${table.status} IN ('active', 'revoked', 'used', 'expired')`),
+    check('temporary_vehicle_auth_entries_check', sql`${table.entriesAllowed} BETWEEN 1 AND 10 AND ${table.entriesUsed} >= 0 AND ${table.entriesUsed} <= ${table.entriesAllowed}`),
+  ]
+);
+
 export const passDownLogs = pgTable(
   'pass_down_logs',
   {
