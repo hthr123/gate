@@ -136,6 +136,22 @@ export const siteAssignments = pgTable(
   ]
 );
 
+export const siteAssignmentEvents = pgTable(
+  'site_assignment_events',
+  {
+    id: serial('id').primaryKey(),
+    assignmentId: integer('assignment_id').notNull().references(() => siteAssignments.id, { onDelete: 'cascade' }),
+    action: text('action').notNull(),
+    actorUid: text('actor_uid').references(() => users.uid, { onDelete: 'set null' }),
+    targetUid: text('target_uid').references(() => users.uid, { onDelete: 'set null' }),
+    role: text('role').notNull(),
+    occurredAt: timestamp('occurred_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('site_assignment_events_id_idx').on(table.id),
+  ]
+);
+
 export const sites = pgTable(
   'sites',
   {
