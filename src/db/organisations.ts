@@ -90,7 +90,9 @@ export async function createClientForCompany(
     const [membership] = await tx
       .select({ id: companyMemberships.id })
       .from(companyMemberships)
+      .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
       .where(and(
+        eq(companies.status, 'active'),
         eq(companyMemberships.companyId, companyId),
         eq(companyMemberships.userUid, userUid),
         eq(companyMemberships.status, 'active'),
@@ -121,7 +123,9 @@ export async function listClientsForCompany(userUid: string, companyId: number) 
   const [membership] = await db
     .select({ id: companyMemberships.id })
     .from(companyMemberships)
+    .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
     .where(and(
+      eq(companies.status, 'active'),
       eq(companyMemberships.companyId, companyId),
       eq(companyMemberships.userUid, userUid),
       eq(companyMemberships.status, 'active'),
