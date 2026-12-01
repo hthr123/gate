@@ -1,4 +1,4 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
   doublePrecision,
@@ -40,7 +40,11 @@ export const companies = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('companies_registration_number_idx').on(table.registrationNumber)]
+  (table) => [
+    uniqueIndex('companies_registration_number_idx')
+      .on(table.registrationNumber)
+      .where(sql\`${table.registrationNumber} IS NOT NULL\`),
+  ]
 );
 
 export const clients = pgTable(
