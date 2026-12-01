@@ -5,6 +5,7 @@ import {
   doublePrecision,
   foreignKey,
   integer,
+  index,
   jsonb,
   pgTable,
   serial,
@@ -150,6 +151,7 @@ export const siteAssignmentEvents = pgTable(
   (table) => [
     check('site_assignment_events_action_check', sql`${table.action} IN ('assigned', 'revoked')`),
     check('site_assignment_events_role_check', sql`${table.role} IN ('site_supervisor', 'guard')`),
+    index('site_assignment_events_assignment_time_idx').on(table.assignmentId, table.occurredAt),
   ]
 );
 
