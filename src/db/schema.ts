@@ -1,6 +1,7 @@
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   doublePrecision,
   foreignKey,
   integer,
@@ -137,6 +138,7 @@ export const sites = pgTable(
   },
   (table) => [
     uniqueIndex('sites_owner_site_idx').on(table.ownerUid, table.siteId),
+    check('sites_client_requires_company_check', sql\`${table.clientId} IS NULL OR ${table.companyId} IS NOT NULL\`),
     foreignKey({
       name: 'sites_client_company_fk',
       columns: [table.clientId, table.companyId],
