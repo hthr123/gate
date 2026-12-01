@@ -316,6 +316,9 @@ export default function App() {
 
       if (!user) {
         idTokenRef.current = null;
+        setAssignedGatehouseSite(null);
+        setAssignedGuardSite(null);
+        setAssignedSiteOptions([]);
         setAuthUser(null);
         setAuthReady(true);
         return;
