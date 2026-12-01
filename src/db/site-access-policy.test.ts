@@ -22,11 +22,13 @@ const allActions: SiteOperationalAction[] = [
   'maps_briefing_manage',
   'vehicle_gate',
   'vehicle_manage',
+  'gatehouse_view',
 ];
 
 test('site role validator accepts only supported site roles', () => {
   assert.equal(isSiteRole('guard'), true);
   assert.equal(isSiteRole('site_supervisor'), true);
+  assert.equal(isSiteRole('gatehouse_operator'), true);
   assert.equal(isSiteRole('company_owner'), false);
   assert.equal(isSiteRole('client_admin'), false);
   assert.equal(isSiteRole(null), false);
@@ -45,6 +47,13 @@ test('guards receive only field-operational actions', () => {
   ]);
   for (const action of allActions) {
     assert.equal(canPerformSiteAction('guard', action), allowed.has(action), action);
+  }
+});
+
+test('gatehouse operators receive only gatehouse visitor and vehicle-entry actions', () => {
+  const allowed = new Set<SiteOperationalAction>(['gatehouse_view', 'visitor_check_in', 'visitor_check_out', 'vehicle_gate']);
+  for (const action of allActions) {
+    assert.equal(canPerformSiteAction('gatehouse_operator', action), allowed.has(action), action);
   }
 });
 
