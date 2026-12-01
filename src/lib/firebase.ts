@@ -91,7 +91,12 @@ async function testConnection() {
   }
 }
 
-if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+const isDemoPreview =
+  import.meta.env.VITE_DEMO_MODE === 'true' &&
+  typeof window !== 'undefined' &&
+  window.location.hostname === 'watchpost-web-preview-preview.up.railway.app';
+
+if (!isDemoPreview) {
   void testConnection();
 }
 
