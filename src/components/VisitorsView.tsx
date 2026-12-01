@@ -121,6 +121,7 @@ export function VisitorsView({
       'Vehicle Plate',
       'Badge Number',
       'Host Tenant',
+      'Reception Confirmed By',
       'Checked In',
       'Checked Out',
       'Status',
@@ -134,6 +135,7 @@ export function VisitorsView({
       `"${v.vehiclePlate || 'N/A'}"`,
       v.badgeNumber,
       `"${v.hostPerson.replace(/"/g, '""')}"`,
+      `"${(v.receptionContactName || 'Not recorded').replace(/"/g, '""')}"`,
       v.checkedInAt,
       v.checkedOutAt || 'N/A',
       v.status,
@@ -331,6 +333,7 @@ export function VisitorsView({
                         <span className="text-slate-700 dark:text-slate-300">
                           {v.hostPerson}
                         </span>
+                        {v.receptionContactName && <div className="text-[10px] text-slate-400">Reception: {v.receptionContactName}</div>}
                       </td>
 
                       <td className="py-3 px-4">
