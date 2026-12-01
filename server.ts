@@ -20,6 +20,7 @@ import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
+import { listAssignedSitesForUser } from './src/db/site-access.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
@@ -403,6 +404,17 @@ async function startServer() {
   });
 
   // Load persisted Cloud SQL workspace for the authenticated user
+  // Assigned-site directory only. This does not grant access to operational records.
+  app.get('/api/ops/assigned-sites', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const sites = await listAssignedSitesForUser(req.user!.uid);
+      res.json({ sites, operationalAccessEnabled: false });
+    } catch (error) {
+      console.error('GET /api/ops/assigned-sites error:', error);
+      res.status(500).json({ error: 'Unable to load assigned sites.' });
+    }
+  });
+
   app.get('/api/ops/workspace', requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
