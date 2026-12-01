@@ -14,6 +14,7 @@ import {
   listCompanyMembers,
   listCompanyMembershipEvents,
   assignUserToCompany,
+  assertCompanyRoleAssignmentAllowed,
   revokeCompanyMembership,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
@@ -194,7 +195,7 @@ async function startServer() {
         res.status(400).json({ error: 'Provide a valid existing user email and company role.' }); return;
       }
       // Authorize before email lookup so account existence cannot be probed by non-admins.
-      await listCompanyMembers(req.user!.uid, companyId);
+      await assertCompanyRoleAssignmentAllowed(req.user!.uid, companyId, role);
       const firebaseUser = await adminAuth.getUserByEmail(email);
       if (!firebaseUser.emailVerified) { res.status(400).json({ error: 'The user must verify their email before being added.' }); return; }
       await getOrCreateUser(firebaseUser.uid, firebaseUser.email || email, firebaseUser.displayName || null);
