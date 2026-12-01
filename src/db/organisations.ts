@@ -665,7 +665,7 @@ export async function revokeCompanyMembership(actorUid: string, companyId: numbe
     throw new Error('Invalid company membership details.');
   }
   return db.transaction(async (tx) => {
-    await requireCompanyAdmin(tx, actorUid, companyId);
+    const actor = await requireCompanyAdmin(tx, actorUid, companyId);
     const [target] = await tx.select({
       id: companyMemberships.id, userUid: companyMemberships.userUid,
       role: companyMemberships.role, status: companyMemberships.status,
@@ -673,6 +673,7 @@ export async function revokeCompanyMembership(actorUid: string, companyId: numbe
       eq(companyMemberships.id, membershipId), eq(companyMemberships.companyId, companyId),
     )).limit(1);
     if (!target || target.status !== 'active') throw new Error('Company membership not found or already revoked.');
+    if (!canManageCompanyRole(actor.role, target.role)) throw new Error('You do not have permission to revoke this member role.');
     let activeAdminCount = 0;
     if (COMPANY_ADMIN_ROLES.includes(target.role as typeof COMPANY_ADMIN_ROLES[number])) {
       const activeAdmins = await tx.select({ id: companyMemberships.id }).from(companyMemberships).where(and(
