@@ -80,7 +80,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
       const response = await authedFetch(base + '/incidents', { method: 'POST', body: JSON.stringify({ incident }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || 'Incident report was not accepted.');
-      setIncidentTitle(''); setIncidentZone(''); setSeverity('MEDIUM'); setDescription('');
+      setIncidentTitle(''); setIncidentZone(''); setSeverity(IncidentSeverity.MEDIUM); setDescription('');
       await refresh();
       setNotice('Incident submitted to site operations.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to submit incident.'); }
