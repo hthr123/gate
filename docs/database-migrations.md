@@ -35,3 +35,7 @@ Company administrators can enable or disable supported currency codes and select
 The additive migration `0005_site_assignment_audit.sql` adds nullable administrator attribution columns to `site_assignments` and creates `site_assignment_events`. Existing assignment rows remain valid; historical events begin recording only after the migration and application code are deployed. The event table stores assignment/revocation action, actor UID, target UID, role and timestamp. Event history is retained when an assignment is revoked; deleting the underlying site/assignment removes its dependent events by foreign-key cascade.
 
 Before applying migrations, run `bun run db:check` (or `npm run db:check`) to validate the Drizzle migration journal. CI also runs this check. This validates migration metadata only; it does not replace a backed-up development database migration and integration test.
+
+## Operational activity actor migration
+
+The additive migration `0006_activity_actor_audit.sql` adds a nullable `activity_logs.actor_uid` reference and backfills existing activity rows with their current `owner_uid`. New owner-scoped activity writes record the authenticated actor UID. This separates record ownership from the person who performed an action, which is required before assigned users can safely write shared-site activity.
