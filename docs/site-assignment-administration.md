@@ -21,6 +21,7 @@ Shared operational access must remain disabled until the complete read/write rou
 
 - Assignment persistence and company-admin API authorization: implemented on the feature branch.
 - Append-only assignment lifecycle events and administrator attribution: implemented; migration `0005_site_assignment_audit.sql` must be applied before using the new audit fields/endpoints.
+- Operational activity rows now distinguish the data owner from the acting user through `activity_logs.actor_uid`; migration `0006_activity_actor_audit.sql` backfills legacy rows to their existing owner UID. Current operational writes remain owner-scoped.
 - Assignment management UI: implemented in the Organisation screen for company administrators.
 - Owner-aware assigned-site context resolver: implemented but not yet used by operational routes.
 - Shared operational access: not implemented.
