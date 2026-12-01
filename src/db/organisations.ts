@@ -388,6 +388,9 @@ export async function listSiteAssignmentsForCompany(userUid: string, companyId: 
     status: siteAssignments.status,
     assignedAt: siteAssignments.assignedAt,
     updatedAt: siteAssignments.updatedAt,
+    assignedByUid: siteAssignments.assignedByUid,
+    revokedByUid: siteAssignments.revokedByUid,
+    revokedAt: siteAssignments.revokedAt,
   })
     .from(siteAssignments)
     .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
@@ -440,12 +443,22 @@ export async function assignUserToCompanySite(
     const [assignment] = await tx.insert(siteAssignments).values({
       sitePk: site.pk,
       userUid: targetUid,
+      assignedByUid: actorUid,
+      revokedByUid: null,
+      revokedAt: null,
       role,
       status: 'active',
       updatedAt: new Date(),
     }).onConflictDoUpdate({
       target: [siteAssignments.sitePk, siteAssignments.userUid],
-      set: { role, status: 'active', updatedAt: new Date() },
+      set: {
+        role,
+        status: 'active',
+        assignedByUid: actorUid,
+        revokedByUid: null,
+        revokedAt: null,
+        updatedAt: new Date(),
+      },
     }).returning();
     return assignment;
   });
@@ -485,7 +498,12 @@ export async function revokeCompanySiteAssignment(
     if (!belongsToCompany) throw new Error('Site assignment not found in this company.');
 
     const [revoked] = await tx.update(siteAssignments)
-      .set({ status: 'revoked', updatedAt: new Date() })
+      .set({
+        status: 'revoked',
+        revokedByUid: actorUid,
+        revokedAt: new Date(),
+        updatedAt: new Date(),
+      })
       .where(and(
         eq(siteAssignments.id, assignmentId),
         eq(siteAssignments.status, 'active'),
