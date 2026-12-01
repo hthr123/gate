@@ -43,6 +43,13 @@
       "when": 1796083205000,
       "tag": "0006_activity_actor_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796083206000,
+      "tag": "0007_company_membership_audit",
+      "breakpoints": true
     }
   ]
 }
