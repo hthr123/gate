@@ -76,6 +76,7 @@ import {
 } from './types';
 import { notifyMapsQuotaExceeded } from './lib/googleMaps';
 import { formatClockNow } from './utils/formatters';
+import { isDemoPreviewEnabled } from './lib/demo-mode';
 
 interface PersistedState {
   sites: Record<SiteId, SiteConfig>;
@@ -95,10 +96,10 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'watchpost_console_v1';
-const DEMO_MODE =
-  import.meta.env.VITE_DEMO_MODE === 'true' &&
-  typeof window !== 'undefined' &&
-  window.location.hostname === 'watchpost-web-preview-preview.up.railway.app';
+const DEMO_MODE = isDemoPreviewEnabled(
+  import.meta.env.VITE_DEMO_MODE,
+  typeof window === 'undefined' ? undefined : window.location.hostname
+);
 
 function getDefaultState(): PersistedState {
   return {
