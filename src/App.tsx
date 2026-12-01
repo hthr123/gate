@@ -1069,6 +1069,28 @@ export default function App() {
     });
   };
 
+  const handleAddArmoryWeapon = (recordData: Omit<ArmoryWeaponRecord, 'id'>) => {
+    const newWeapon: ArmoryWeaponRecord = {
+      ...recordData,
+      id: `weapon-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      status: 'IN_ARMORY',
+      ballisticsVerified: false,
+    };
+    setArmoryWeapons((prev) => [...prev, newWeapon]);
+    if (authUser) {
+      void authedFetch('/api/ops/armory/weapons', {
+        method: 'POST', body: JSON.stringify({ weapon: newWeapon }),
+      }).catch(console.error);
+    }
+    appendActivity({
+      siteId: recordData.siteId,
+      guardName: 'Armory Supervisor',
+      callsign: 'ARMORER',
+      type: 'ARMORY',
+      message: `ARMORY REGISTER: ${newWeapon.weaponType} (SN: ${newWeapon.serialNumber}) added to inventory. Ballistics verification pending.`,
+    });
+  };
+
   const handleIssueWeapon = (
     weaponId: string,
     guardId: string,
@@ -1930,6 +1952,7 @@ export default function App() {
               onIssueWeapon={handleIssueWeapon}
               onReturnWeapon={handleReturnWeapon}
               onAddArmoryHandover={handleAddArmoryHandover}
+              onAddWeapon={handleAddArmoryWeapon}
             />
           )}
 
