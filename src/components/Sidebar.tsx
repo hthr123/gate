@@ -191,16 +191,18 @@ export function Sidebar({
 
       {/* Sidebar Controls Footer */}
       <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
-        <button
-          type="button"
-          onClick={onToggleSimulation}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-        >
-          <span className="flex items-center gap-2">
-            {isSimulating ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{isSimulating ? 'Pause Live Patrols' : 'Resume Live Patrols'}</span>
-          </span>
-        </button>
+        {!isAuthenticated && (
+          <button
+            type="button"
+            onClick={onToggleSimulation}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              {isSimulating ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              <span>{isSimulating ? 'Pause Live Patrols' : 'Resume Live Patrols'}</span>
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
