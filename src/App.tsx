@@ -239,6 +239,8 @@ export default function App() {
         else if (/\/api\/organisations\/\d+\/sites$/.test(path)) payload = { sites: [] };
         else if (/\/site-assignments$/.test(path)) payload = { assignments: [] };
         else if (/\/site-assignment-events$/.test(path)) payload = { events: [] };
+        else if (/\/membership-events$/.test(path)) payload = { events: [] };
+        else if (/\/members$/.test(path)) payload = { members: [] };
         return new Response(JSON.stringify(payload), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
