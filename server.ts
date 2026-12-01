@@ -7,6 +7,9 @@ import {
   listCurrenciesForCompany,
   updateCompanyCurrencies,
   listSitesForCompany,
+  listSiteAssignmentsForCompany,
+  assignUserToCompanySite,
+  revokeCompanySiteAssignment,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
 import express from 'express';
@@ -14,6 +17,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
+import { getOrCreateUser } from './src/db/users.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
@@ -272,6 +277,105 @@ async function startServer() {
       }
       console.error('PUT /api/organisations/:companyId/clients/:clientId/sites/:siteId error:', error);
       res.status(400).json({ error: 'Unable to assign site.' });
+    }
+  });
+
+  // Site assignment administration. Assignments are metadata only until operational
+  // routes are migrated to site-owner-aware authorization; this does not grant workspace access.
+  app.get('/api/organisations/:companyId/site-assignments', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const assignments = await listSiteAssignmentsForCompany(req.user!.uid, companyId);
+      res.json({ assignments, operationalAccessEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to manage site assignments.' });
+        return;
+      }
+      console.error('GET site assignments error:', error);
+      res.status(500).json({ error: 'Unable to load site assignments.' });
+    }
+  });
+
+  app.post('/api/organisations/:companyId/sites/:siteId/assignments', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const siteId = String(req.params.siteId || '');
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const role = req.body?.role;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !siteId || siteId.length > 160 ||
+          !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          !['site_supervisor', 'guard'].includes(role)) {
+        res.status(400).json({ error: 'Provide a valid user email and site role.' });
+        return;
+      }
+
+      const firebaseUser = await adminAuth.getUserByEmail(email);
+      if (!firebaseUser.emailVerified) {
+        res.status(400).json({ error: 'The user must verify their email before being assigned.' });
+        return;
+      }
+      await getOrCreateUser(
+        firebaseUser.uid,
+        firebaseUser.email || email,
+        firebaseUser.displayName || null
+      );
+      const assignment = await assignUserToCompanySite(
+        req.user!.uid,
+        companyId,
+        siteId,
+        firebaseUser.uid,
+        role
+      );
+      res.status(201).json({ assignment, operationalAccessEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to assign users for this organisation.' });
+        return;
+      }
+      if (message.includes('not found')) {
+        res.status(404).json({ error: 'User or site was not found.' });
+        return;
+      }
+      if ((error as { code?: string })?.code === 'auth/user-not-found') {
+        res.status(404).json({ error: 'No Watchpost account exists for that email.' });
+        return;
+      }
+      console.error('POST site assignment error:', error);
+      res.status(400).json({ error: 'Unable to create site assignment.' });
+    }
+  });
+
+  app.delete('/api/organisations/:companyId/site-assignments/:assignmentId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const assignmentId = Number(req.params.assignmentId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(assignmentId) || assignmentId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or assignment ID.' });
+        return;
+      }
+      await revokeCompanySiteAssignment(req.user!.uid, companyId, assignmentId);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to revoke site assignments.' });
+        return;
+      }
+      if (message.includes('not found')) {
+        res.status(404).json({ error: 'Site assignment not found.' });
+        return;
+      }
+      console.error('DELETE site assignment error:', error);
+      res.status(400).json({ error: 'Unable to revoke site assignment.' });
     }
   });
 
