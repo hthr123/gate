@@ -102,6 +102,25 @@ export const companyMemberships = pgTable(
   ]
 );
 
+export const companyMembershipEvents = pgTable(
+  'company_membership_events',
+  {
+    id: serial('id').primaryKey(),
+    companyId: integer('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+    membershipId: integer('membership_id').references(() => companyMemberships.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    actorUid: text('actor_uid').references(() => users.uid, { onDelete: 'set null' }),
+    targetUid: text('target_uid').references(() => users.uid, { onDelete: 'set null' }),
+    role: text('role').notNull(),
+    occurredAt: timestamp('occurred_at').defaultNow().notNull(),
+  },
+  (table) => [
+    check('company_membership_events_action_check', sql`${table.action} IN ('assigned', 'revoked')`),
+    check('company_membership_events_role_check', sql`${table.role} IN ('company_owner', 'system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer')`),
+    index('company_membership_events_company_time_idx').on(table.companyId, table.occurredAt),
+  ]
+);
+
 export const clientMemberships = pgTable(
   'client_memberships',
   {
@@ -517,6 +536,7 @@ export const companiesRelations = relations(companies, ({ many }) => ({
   currencies: many(companyCurrencies),
   clients: many(clients),
   memberships: many(companyMemberships),
+  membershipEvents: many(companyMembershipEvents),
 }));
 
 export const clientsRelations = relations(clients, ({ one, many }) => ({
