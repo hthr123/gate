@@ -1000,3 +1000,55 @@ export async function upsertPassDownLogRecord(uid: string, record: PassDownLogRe
     throw new Error('Failed to save shift handover record.', { cause: error });
   }
 }
+
+
+export async function upsertArmoryWeaponRecord(uid: string, weapon: ArmoryWeaponRecord) {
+  try {
+    await assertOwnedSite(uid, weapon.siteId);
+    await db.insert(armoryWeapons).values({
+      ownerUid: uid, weaponId: weapon.id, siteId: weapon.siteId,
+      weaponType: weapon.weaponType, serialNumber: weapon.serialNumber,
+      assignedGuardId: weapon.assignedGuardId ?? null,
+      assignedGuardName: weapon.assignedGuardName ?? null,
+      ammunitionRounds: weapon.ammunitionRounds, magazineCount: weapon.magazineCount,
+      condition: weapon.condition, issuedAt: weapon.issuedAt ?? null,
+      status: weapon.status, ballisticsVerified: weapon.ballisticsVerified,
+      notes: weapon.notes ?? null,
+    }).onConflictDoUpdate({
+      target: [armoryWeapons.ownerUid, armoryWeapons.weaponId],
+      set: {
+        siteId: weapon.siteId, weaponType: weapon.weaponType,
+        serialNumber: weapon.serialNumber,
+        assignedGuardId: weapon.assignedGuardId ?? null,
+        assignedGuardName: weapon.assignedGuardName ?? null,
+        ammunitionRounds: weapon.ammunitionRounds,
+        magazineCount: weapon.magazineCount, condition: weapon.condition,
+        issuedAt: weapon.issuedAt ?? null, status: weapon.status,
+        ballisticsVerified: weapon.ballisticsVerified, notes: weapon.notes ?? null,
+        updatedAt: new Date(),
+      },
+    });
+  } catch (error) {
+    console.error('Database query failed in upsertArmoryWeaponRecord:', error);
+    throw new Error('Failed to save armory weapon record.', { cause: error });
+  }
+}
+
+export async function insertArmoryHandoverRecord(uid: string, handover: ArmoryHandoverLog) {
+  try {
+    await assertOwnedSite(uid, handover.siteId);
+    await db.insert(armoryHandovers).values({
+      ownerUid: uid, handoverId: handover.id, siteId: handover.siteId,
+      shiftName: handover.shiftName, shiftWindow: handover.shiftWindow,
+      outgoingArmorer: handover.outgoingArmorer,
+      incomingArmorer: handover.incomingArmorer,
+      weaponsAccountedTotal: handover.weaponsAccountedTotal,
+      ammunitionTotalRounds: handover.ammunitionTotalRounds,
+      ballisticsAuditPassed: handover.ballisticsAuditPassed,
+      loggedAt: handover.loggedAt, notes: handover.notes,
+    }).onConflictDoNothing();
+  } catch (error) {
+    console.error('Database query failed in insertArmoryHandoverRecord:', error);
+    throw new Error('Failed to save armory handover record.', { cause: error });
+  }
+}
