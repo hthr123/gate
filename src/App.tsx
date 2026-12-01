@@ -17,6 +17,7 @@ import {
 } from './components/LogIncidentModal';
 import { ManageSitesModal } from './components/ManageSitesModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OrganisationView } from './components/OrganisationView';
 import { PassDownView } from './components/PassDownView';
 import { PushAlertBanner } from './components/PushAlertBanner';
 import { PushAlertsView } from './components/PushAlertsView';
@@ -718,7 +719,16 @@ export default function App() {
 
   // Derived slices for active site
   const allSitesList = Object.values(sites);
-  const activeSite = sites[activeSiteId] ?? allSitesList[0];
+  const activeSite: SiteConfig = sites[activeSiteId] ?? allSitesList[0] ?? {
+    id: '',
+    name: 'No site selected',
+    address: 'Create a monitored site to begin operations.',
+    timezoneLabel: 'UTC',
+    buildings: [],
+    gates: [],
+    patrolRoutes: [],
+    zoneOptions: [],
+  };
   const siteGuards = guards.filter((g) => g.siteId === activeSiteId);
   const siteCheckpoints = checkpoints.filter((c) => c.siteId === activeSiteId);
   const siteIncidents = incidents.filter((i) => i.siteId === activeSiteId);
@@ -1790,6 +1800,7 @@ export default function App() {
             onToggleSimulation={() => setIsSimulating((s) => !s)}
             onResetDemo={handleResetDemo}
             allowDemoReset={!authUser}
+            isAuthenticated={!!authUser}
             isDark={isDark}
             onToggleTheme={handleToggleTheme}
             mobileOpen={mobileMenuOpen}
@@ -1950,6 +1961,10 @@ export default function App() {
               shifts={siteShifts}
               onUpdateShiftStatus={handleUpdateShiftStatus}
             />
+          )}
+
+          {activeTab === 'organisation' && authUser && (
+            <OrganisationView sites={allSitesList} authFetch={authedFetch} />
           )}
 
           {activeTab === 'reports' && (
