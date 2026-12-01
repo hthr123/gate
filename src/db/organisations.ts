@@ -473,22 +473,25 @@ export async function revokeCompanySiteAssignment(
     )).limit(1);
   if (!membership) throw new Error('You do not have permission to manage site assignments.');
 
-  const [revoked] = await db.update(siteAssignments)
-    .set({ status: 'revoked', updatedAt: new Date() })
-    .where(and(
-      eq(siteAssignments.id, assignmentId),
-      eq(siteAssignments.status, 'active'),
-    ))
-    .returning({ id: siteAssignments.id });
-  if (!revoked) throw new Error('Site assignment not found or already revoked.');
+  return db.transaction(async (tx) => {
+    const [belongsToCompany] = await tx.select({ id: siteAssignments.id })
+      .from(siteAssignments)
+      .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
+      .where(and(
+        eq(siteAssignments.id, assignmentId),
+        eq(sites.companyId, companyId),
+        eq(siteAssignments.status, 'active'),
+      )).limit(1);
+    if (!belongsToCompany) throw new Error('Site assignment not found in this company.');
 
-  const [belongsToCompany] = await db.select({ id: siteAssignments.id })
-    .from(siteAssignments)
-    .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
-    .where(and(
-      eq(siteAssignments.id, assignmentId),
-      eq(sites.companyId, companyId),
-    )).limit(1);
-  if (!belongsToCompany) throw new Error('Site assignment not found in this company.');
-  return revoked;
+    const [revoked] = await tx.update(siteAssignments)
+      .set({ status: 'revoked', updatedAt: new Date() })
+      .where(and(
+        eq(siteAssignments.id, assignmentId),
+        eq(siteAssignments.status, 'active'),
+      ))
+      .returning({ id: siteAssignments.id });
+    if (!revoked) throw new Error('Site assignment not found or already revoked.');
+    return revoked;
+  });
 }
