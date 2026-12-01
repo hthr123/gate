@@ -434,6 +434,8 @@ export const visitorLogs = pgTable(
     vehiclePlate: text('vehicle_plate'),
     badgeNumber: text('badge_number').notNull(),
     hostPerson: text('host_person').notNull(),
+    receptionContactName: text('reception_contact_name'),
+    receptionConfirmedAt: timestamp('reception_confirmed_at'),
     checkedInAt: text('checked_in_at').notNull(),
     checkedOutAt: text('checked_out_at'),
     status: text('status').notNull(),
