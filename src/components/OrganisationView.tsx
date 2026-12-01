@@ -59,6 +59,14 @@ interface OrganisationViewProps {
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50';
 
+function canManageMemberRole(actorRole: string, targetRole: string) {
+  if (targetRole === 'company_owner') return false;
+  if (actorRole === 'company_owner') return true;
+  if (actorRole === 'system_admin') return ['operations_manager','area_manager','hr_officer','finance_officer'].includes(targetRole);
+  if (actorRole === 'operations_manager') return ['area_manager','hr_officer','finance_officer'].includes(targetRole);
+  return false;
+}
+
 const CURRENCY_OPTIONS = [
   { code: 'USD', label: 'US Dollar' },
   { code: 'ZWG', label: 'Zimbabwe Gold (ZiG)' },
@@ -444,7 +452,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
           <div className="mt-4 space-y-2">
             {companyMembers.length === 0 ? <p className="text-sm text-slate-500">No company team memberships found.</p> : companyMembers.map((member) => <div key={member.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
               <div><div className="text-sm font-medium text-slate-900 dark:text-white">{member.displayName || member.email}</div><div className="mt-1 text-xs text-slate-500">{member.email} · {member.role.replaceAll('_',' ')} · {member.status}</div></div>
-              {member.status === 'active' && member.role !== 'company_owner' && <button type="button" onClick={()=>void revokeCompanyMember(member.id)} disabled={busy} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Revoke</button>}
+              {member.status === 'active' && canManageMemberRole(selectedCompany.role, member.role) && <button type="button" onClick={()=>void revokeCompanyMember(member.id)} disabled={busy} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Revoke</button>}
             </div>)}
           </div>
           <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700"><h3 className="text-sm font-semibold text-slate-900 dark:text-white">Membership audit history</h3>
