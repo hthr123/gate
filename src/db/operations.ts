@@ -581,6 +581,7 @@ export async function bootstrapWorkspaceForUser(
           .values(
             payload.activity.slice(0, 40).map((l) => ({
               ownerUid: uid,
+              actorUid: uid,
               logId: l.id,
               siteId: l.siteId,
               timestamp: l.timestamp,
@@ -880,7 +881,8 @@ export async function upsertShiftRecord(uid: string, shift: ShiftAssignment) {
 
 export async function insertActivityLogRecord(
   uid: string,
-  entry: ActivityLogEntry
+  entry: ActivityLogEntry,
+  actorUid: string = uid
 ) {
   try {
     await assertOwnedSite(uid, entry.siteId);
@@ -888,6 +890,7 @@ export async function insertActivityLogRecord(
       .insert(activityLogs)
       .values({
         ownerUid: uid,
+        actorUid,
         logId: entry.id,
         siteId: entry.siteId,
         timestamp: entry.timestamp,
