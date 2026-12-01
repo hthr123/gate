@@ -156,7 +156,7 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
     let movementNotes = input.notes?.trim() || null;
     let authorised = input.direction === 'exit' || registeredAndValid;
 
-    if (input.direction === 'entry' && !registeredAndValid && driverVerified) {
+    if (input.direction === 'entry' && !registeredAndValid && vehicle?.status !== 'suspended' && driverVerified) {
       const [candidate] = await tx.select().from(temporaryVehicleAuthorisations).where(and(
         eq(temporaryVehicleAuthorisations.ownerUid, ownerUid),
         eq(temporaryVehicleAuthorisations.siteId, siteId),
