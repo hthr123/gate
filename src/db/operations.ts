@@ -430,11 +430,14 @@ export async function createAssignedIncidentRecord(
 ): Promise<void> {
   if (
     !ownerUid || !actorUid || !incident.id?.trim() || incident.id.length > 160 ||
-    !incident.siteId?.trim() || incident.title?.trim().length === 0 ||
-    incident.title.length > 240 || incident.description.length > 12000 ||
+    typeof incident.siteId !== 'string' || !incident.siteId.trim() ||
+    typeof incident.title !== 'string' || !incident.title.trim() || incident.title.length > 240 ||
+    typeof incident.description !== 'string' || incident.description.length > 12000 ||
+    typeof incident.zone !== 'string' || incident.zone.length > 160 ||
     !['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(incident.severity) ||
-    !Number.isFinite(incident.x) || !Number.isFinite(incident.y) ||
-    incident.photoEvidence && incident.photoEvidence.length > 8
+    !Number.isSafeInteger(incident.x) || !Number.isSafeInteger(incident.y) ||
+    (incident.photoEvidence != null && (!Array.isArray(incident.photoEvidence) || incident.photoEvidence.length > 8 ||
+      incident.photoEvidence.some((photo) => typeof photo.dataUrl !== 'string' || photo.dataUrl.length > 1500000)))
   ) throw new Error('Invalid incident details.');
 
   await db.transaction(async (tx) => {
@@ -454,9 +457,9 @@ export async function createAssignedIncidentRecord(
       y: incident.y,
       severity: incident.severity,
       status: 'OPEN',
-      reportedAt: incident.reportedAt || new Date().toISOString(),
-      assignedGuardId: incident.assignedGuardId || '',
-      assignedGuardName: incident.assignedGuardName || actorUid,
+      reportedAt: new Date().toISOString(),
+      assignedGuardId: '',
+      assignedGuardName: actorUid,
       description: incident.description,
       resolutionNote: null,
       photoEvidence: incident.photoEvidence ?? null,
