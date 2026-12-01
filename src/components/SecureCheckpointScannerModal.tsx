@@ -62,7 +62,9 @@ export function SecureCheckpointScannerModal({
           setReading(false);
           return;
         }
-        const decoded = new TextDecoder().decode(record.data);
+        const bytes = new Uint8Array(record.data.buffer, record.data.byteOffset, record.data.byteLength);
+        const languageLength = bytes.length > 0 ? (bytes[0] & 0x3f) : 0;
+        const decoded = new TextDecoder().decode(bytes.slice(1 + languageLength));
         setPayload(decoded);
         setMethod('NFC');
         setReading(false);
