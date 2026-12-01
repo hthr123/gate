@@ -25,6 +25,17 @@ interface ClientOption {
   contactEmail?: string | null;
   contactPhone?: string | null;
 }
+interface SiteAssignmentOption {
+  id: number;
+  siteId: string;
+  siteName: string;
+  userUid: string;
+  email: string;
+  displayName?: string | null;
+  role: 'site_supervisor' | 'guard';
+  status: string;
+  assignedAt: string;
+}
 interface OrganisationViewProps {
   sites: SiteConfig[];
   authFetch: (input: string, init?: RequestInit) => Promise<Response>;
@@ -46,6 +57,9 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [companySites, setCompanySites] = useState<CompanySiteOption[]>([]);
+  const [siteAssignments, setSiteAssignments] = useState<SiteAssignmentOption[]>([]);
+  const [assignmentEmail, setAssignmentEmail] = useState('');
+  const [assignmentRole, setAssignmentRole] = useState<'site_supervisor' | 'guard'>('guard');
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [companyLegalName, setCompanyLegalName] = useState('');
@@ -120,6 +134,56 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   }, [authFetch, selectedCompanyId]);
 
   useEffect(() => { void loadCompanySites(); }, [loadCompanySites]);
+  const loadSiteAssignments = useCallback(async () => {
+    if (!selectedCompanyId || !canAdministerCompany) { setSiteAssignments([]); return; }
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/site-assignments`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to load site assignments.');
+      setSiteAssignments(Array.isArray(data.assignments) ? data.assignments as SiteAssignmentOption[] : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load site assignments.');
+    }
+  }, [authFetch, selectedCompanyId, canAdministerCompany]);
+
+  useEffect(() => { void loadSiteAssignments(); }, [loadSiteAssignments]);
+
+  const submitSiteAssignment = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedCompanyId || !selectedSiteId || !assignmentEmail.trim()) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch(
+        `/api/organisations/${selectedCompanyId}/sites/${encodeURIComponent(selectedSiteId)}/assignments`,
+        { method: 'POST', body: JSON.stringify({ email: assignmentEmail.trim(), role: assignmentRole }) }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to assign user to site.');
+      setAssignmentEmail('');
+      await loadSiteAssignments();
+      setNotice('Site assignment saved. Operational workspace access is not enabled by this assignment yet.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to assign user to site.');
+    } finally { setBusy(false); }
+  };
+
+  const revokeSiteAssignment = async (assignmentId: number) => {
+    if (!selectedCompanyId) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch(
+        `/api/organisations/${selectedCompanyId}/site-assignments/${assignmentId}`,
+        { method: 'DELETE' }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to revoke site assignment.');
+      await loadSiteAssignments();
+      setNotice('Site assignment revoked.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to revoke site assignment.');
+    } finally { setBusy(false); }
+  };
+
 
   useEffect(() => {
     if (!selectedCompanyId) { setCompanyCurrencies([]); return; }
@@ -356,6 +420,41 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
           )}
         </section>}
 
+          {canAdministerCompany && <section className="mb-6 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">Site team assignments</h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Record which verified Watchpost users are assigned to each company site. This does not yet grant access to operational records.</p>
+            <form onSubmit={submitSiteAssignment} className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Existing user email
+                <input type="email" className={inputClass + ' mt-1'} value={assignmentEmail} onChange={(e) => setAssignmentEmail(e.target.value)} required placeholder="guard@example.com" />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Site
+                <select className={inputClass + ' mt-1'} value={selectedSiteId} onChange={(e) => setSelectedSiteId(e.target.value)} required>
+                  <option value="">Choose site</option>
+                  {companySites.map((site) => <option key={site.siteId} value={site.siteId}>{site.name}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Role
+                <select className={inputClass + ' mt-1'} value={assignmentRole} onChange={(e) => setAssignmentRole(e.target.value as 'site_supervisor' | 'guard')}>
+                  <option value="guard">Guard</option>
+                  <option value="site_supervisor">Site supervisor</option>
+                </select>
+              </label>
+              <div className="flex items-end"><button className={buttonClass} disabled={busy || !selectedSiteId || !assignmentEmail.trim()}><Plus className="h-4 w-4" /> Assign</button></div>
+            </form>
+            <div className="mt-4 space-y-2">
+              {siteAssignments.length === 0 ? <p className="text-sm text-slate-500">No site team assignments have been recorded.</p> : siteAssignments.map((assignment) => (
+                <div key={assignment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
+                  <div>
+                    <div className="text-sm font-medium text-slate-900 dark:text-white">{assignment.displayName || assignment.email}</div>
+                    <div className="text-xs text-slate-500">{assignment.email} · {assignment.siteName} · {assignment.role.replaceAll('_', ' ')}</div>
+                    <div className="mt-1 text-xs text-slate-500">Status: {assignment.status}</div>
+                  </div>
+                  {assignment.status === 'active' && <button type="button" onClick={() => void revokeSiteAssignment(assignment.id)} disabled={busy} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Revoke</button>}
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">Access safeguard: assignment records are not operational permissions yet. Guards and supervisors cannot use these records to access a site workspace until the server-side access rollout is completed.</p>
+          </section>}
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">Assign a monitored site</h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Only sites owned by your signed-in account can currently be linked. Company-wide site access is not enabled by this action.</p>
           {!canAdministerCompany ? (
