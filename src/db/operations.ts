@@ -1465,3 +1465,55 @@ export async function appendAssignedActivity(
     message: input.message.trim(),
   });
 }
+
+/**
+ * Supervisor-only, site-scoped guard telemetry update. The caller can update
+ * operational telemetry only; guard identity, role, post, shift and ownership
+ * are deliberately immutable through this endpoint.
+ */
+export async function updateAssignedGuardTelemetry(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  guardId: string,
+  patch: {
+    status?: 'ON_PATROL' | 'STATIONARY' | 'OVERDUE_CHECKIN' | 'ALERT' | 'OFF_DUTY';
+    batteryPct?: number;
+    radioDbm?: number;
+    lastCheckInSecAgo?: number;
+    posX?: number;
+    posY?: number;
+  }
+): Promise<void> {
+  if (!ownerUid || !actorUid || !siteId || !guardId || guardId.length > 128) {
+    throw new Error('A valid guard and site are required.');
+  }
+  const values: Record<string, unknown> = { updatedAt: new Date() };
+  if (patch.status !== undefined) values.status = patch.status;
+  if (patch.batteryPct !== undefined) values.batteryPct = patch.batteryPct;
+  if (patch.radioDbm !== undefined) values.radioDbm = patch.radioDbm;
+  if (patch.lastCheckInSecAgo !== undefined) values.lastCheckInSecAgo = patch.lastCheckInSecAgo;
+  if (patch.posX !== undefined) values.posX = patch.posX;
+  if (patch.posY !== undefined) values.posY = patch.posY;
+  if (Object.keys(values).length === 1) throw new Error('At least one telemetry field is required.');
+
+  await db.transaction(async (tx) => {
+    const updated = await tx.update(guards).set(values).where(and(
+      eq(guards.ownerUid, ownerUid),
+      eq(guards.siteId, siteId),
+      eq(guards.guardId, guardId)
+    )).returning({ guardId: guards.guardId, callsign: guards.callsign });
+    if (updated.length !== 1) throw new Error('Guard not found at this site.');
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId,
+      timestamp: new Date().toISOString(),
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'DISPATCH',
+      message: 'Supervisor updated telemetry/status for guard ' + updated[0].callsign,
+    });
+  });
+}
