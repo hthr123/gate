@@ -60,11 +60,14 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
       const [vehicleRes, movementRes, authorisationRes] = await Promise.all([
         authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '?search=' + encodeURIComponent(search)),
         authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/movements'),
+        authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/temporary-authorisations'),
       ]);
       const vehicleData = await vehicleRes.json() as { vehicles?: RegisteredVehicle[] };
       const movementData = await movementRes.json() as { movements?: Movement[] };
+      const authorisationData = await authorisationRes.json() as { authorisations?: TemporaryAuthorisation[] };
       setVehicles(vehicleData.vehicles ?? []);
       setMovements(movementData.movements ?? []);
+      setAuthorisations(authorisationData.authorisations ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load vehicle records.');
     } finally { setLoading(false); }
