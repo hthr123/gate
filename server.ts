@@ -1330,7 +1330,7 @@ async function startServer() {
     }
   });
 
-  // Assigned guards and supervisors can check visitors in at their exact site.
+  // Assigned gatehouse operators and site supervisors can check visitors in at their exact site.
   // The site, visitor ID, status and timestamps are all server-controlled.
   app.post('/api/ops/organisations/:companyId/sites/:sitePk/visitors/check-in', requireAuth, async (req: AuthRequest, res) => {
     try {
