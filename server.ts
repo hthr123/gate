@@ -522,7 +522,7 @@ async function startServer() {
       await createAssignedIncidentRecord(context.ownerUid, req.user!.uid, {
         ...supplied,
         siteId: context.siteId,
-        status: 'OPEN',
+        status: IncidentStatus.OPEN,
         resolutionNote: undefined,
       });
       res.status(201).json({ ok: true, actorUid: req.user!.uid });
