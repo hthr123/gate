@@ -7,7 +7,9 @@ import {
   incidents,
   mapsBriefings,
   pushAlerts,
+  passDownLogs,
   sensors,
+  visitorLogs,
   shifts,
   sites,
 } from './schema.ts';
@@ -30,6 +32,8 @@ import type {
   SiteConfig,
   SiteId,
   SiteMapsBriefing,
+  VisitorRecord,
+  PassDownLogRecord,
 } from '../types.ts';
 
 async function assertOwnedSite(uid: string, siteId: string): Promise<void> {
@@ -56,6 +60,8 @@ function assertPayloadSiteReferences(payload: WorkspacePayload): void {
     ...payload.pushAlerts,
     ...payload.shifts,
     ...payload.activity,
+    ...(payload.visitors ?? []),
+    ...(payload.passDownLogs ?? []),
   ];
   if (records.some((record) => !siteIds.has(record.siteId))) {
     throw new Error('Workspace contains records referencing an unknown site.');
@@ -75,6 +81,8 @@ export interface WorkspacePayload {
   sensors: SensorNode[];
   pushAlerts: PushAlert[];
   briefings?: Record<SiteId, SiteMapsBriefing>;
+  visitors?: VisitorRecord[];
+  passDownLogs?: PassDownLogRecord[];
 }
 
 export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayload | null> {
@@ -97,6 +105,8 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
       shiftRows,
       logRows,
       briefingRows,
+      visitorRows,
+      passDownRows,
     ] = await Promise.all([
       db.select().from(guards).where(eq(guards.ownerUid, uid)),
       db.select().from(checkpoints).where(eq(checkpoints.ownerUid, uid)),
@@ -119,6 +129,8 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         .orderBy(desc(activityLogs.createdAt))
         .limit(40),
       db.select().from(mapsBriefings).where(eq(mapsBriefings.ownerUid, uid)),
+      db.select().from(visitorLogs).where(eq(visitorLogs.ownerUid, uid)).orderBy(desc(visitorLogs.createdAt)),
+      db.select().from(passDownLogs).where(eq(passDownLogs.ownerUid, uid)).orderBy(desc(passDownLogs.createdAt)),
     ]);
 
     const sitesMap: Record<SiteId, SiteConfig> = {};
@@ -254,6 +266,26 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         message: l.message,
       })),
       briefings: briefingsMap,
+      visitors: visitorRows.map((v) => ({
+        id: v.visitorId, siteId: v.siteId, visitorName: v.visitorName,
+        company: v.company, purpose: v.purpose as VisitorRecord['purpose'],
+        vehiclePlate: v.vehiclePlate ?? undefined, badgeNumber: v.badgeNumber,
+        hostPerson: v.hostPerson, checkedInAt: v.checkedInAt,
+        checkedOutAt: v.checkedOutAt ?? undefined,
+        status: v.status as VisitorRecord['status'], notes: v.notes ?? undefined,
+      })),
+      passDownLogs: passDownRows.map((p) => ({
+        id: p.passDownId, siteId: p.siteId, shiftWindow: p.shiftWindow,
+        shiftName: p.shiftName, outgoingGuardName: p.outgoingGuardName,
+        outgoingGuardCallsign: p.outgoingGuardCallsign,
+        incomingGuardName: p.incomingGuardName,
+        incomingGuardCallsign: p.incomingGuardCallsign,
+        keysAccountedFor: p.keysAccountedFor, radiosAccountedFor: p.radiosAccountedFor,
+        equipmentNotes: p.equipmentNotes,
+        patrolVehicleMileage: p.patrolVehicleMileage ?? undefined,
+        standingOrders: p.standingOrders, openHazards: p.openHazards,
+        acknowledged: p.acknowledged, loggedAt: p.loggedAt,
+      })),
     };
   } catch (error) {
     console.error('Database query failed in loadWorkspaceForUser:', error);
@@ -271,6 +303,8 @@ export async function bootstrapWorkspaceForUser(
     await db.transaction(async (tx) => {
       if (reset) {
         await tx.delete(activityLogs).where(eq(activityLogs.ownerUid, uid));
+        await tx.delete(visitorLogs).where(eq(visitorLogs.ownerUid, uid));
+        await tx.delete(passDownLogs).where(eq(passDownLogs.ownerUid, uid));
         await tx.delete(pushAlerts).where(eq(pushAlerts.ownerUid, uid));
         await tx.delete(shifts).where(eq(shifts.ownerUid, uid));
         await tx.delete(sensors).where(eq(sensors.ownerUid, uid));
@@ -455,6 +489,30 @@ export async function bootstrapWorkspaceForUser(
           .onConflictDoNothing();
       }
 
+      if (payload.visitors?.length) {
+        await tx.insert(visitorLogs).values(payload.visitors.map((v) => ({
+          ownerUid: uid, visitorId: v.id, siteId: v.siteId,
+          visitorName: v.visitorName, company: v.company, purpose: v.purpose,
+          vehiclePlate: v.vehiclePlate ?? null, badgeNumber: v.badgeNumber,
+          hostPerson: v.hostPerson, checkedInAt: v.checkedInAt,
+          checkedOutAt: v.checkedOutAt ?? null, status: v.status, notes: v.notes ?? null,
+        }))).onConflictDoNothing();
+      }
+      if (payload.passDownLogs?.length) {
+        await tx.insert(passDownLogs).values(payload.passDownLogs.map((p) => ({
+          ownerUid: uid, passDownId: p.id, siteId: p.siteId,
+          shiftWindow: p.shiftWindow, shiftName: p.shiftName,
+          outgoingGuardName: p.outgoingGuardName,
+          outgoingGuardCallsign: p.outgoingGuardCallsign,
+          incomingGuardName: p.incomingGuardName,
+          incomingGuardCallsign: p.incomingGuardCallsign,
+          keysAccountedFor: p.keysAccountedFor, radiosAccountedFor: p.radiosAccountedFor,
+          equipmentNotes: p.equipmentNotes,
+          patrolVehicleMileage: p.patrolVehicleMileage ?? null,
+          standingOrders: p.standingOrders, openHazards: p.openHazards,
+          acknowledged: p.acknowledged, loggedAt: p.loggedAt,
+        }))).onConflictDoNothing();
+      }
       if (payload.activity.length > 0) {
         await tx
           .insert(activityLogs)
