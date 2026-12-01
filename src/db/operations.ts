@@ -1091,6 +1091,43 @@ export async function upsertPushAlertRecord(uid: string, alert: PushAlert) {
   }
 }
 
+
+/** Acknowledge one active alert at the resolved site; alert content is immutable. */
+export async function acknowledgeAssignedAlert(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  alertId: string
+): Promise<void> {
+  if (!ownerUid || !actorUid || !siteId || !alertId || alertId.length > 160) {
+    throw new Error('A valid alert and site are required.');
+  }
+  await db.transaction(async (tx) => {
+    const [updated] = await tx.update(pushAlerts)
+      .set({ status: 'ACKNOWLEDGED' })
+      .where(and(
+        eq(pushAlerts.ownerUid, ownerUid),
+        eq(pushAlerts.siteId, siteId),
+        eq(pushAlerts.alertId, alertId),
+        eq(pushAlerts.status, 'ACTIVE'),
+      ))
+      .returning({ alertId: pushAlerts.alertId, title: pushAlerts.title });
+    if (!updated) throw new Error('Active alert not found at this assigned site.');
+
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId,
+      timestamp: new Date().toISOString(),
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'ALERT',
+      message: `Supervisor acknowledged alert: ${updated.title}.`,
+    });
+  });
+}
+
 export async function upsertShiftRecord(uid: string, shift: ShiftAssignment) {
   try {
     await assertOwnedSite(uid, shift.siteId);
