@@ -14,9 +14,9 @@ All endpoints require a Firebase-authenticated caller with an active `company_ow
 
 ## Important access-control boundary
 
-**A site assignment is currently an administrative record, not an operational permission grant.** The API returns `operationalAccessEnabled: false` on assignment creation and listing. Existing operational workspace reads, bootstrap, and writes remain scoped to the authenticated site's owner UID. A user listed as assigned may retrieve only the assigned-site directory metadata from `/api/ops/assigned-sites`. They must not be treated as authorized to view or change that site's guards, incidents, patrols, visitor logs, armory records, or other operational data.
+**Site assignments now grant one narrowly scoped read capability, not general operational access.** The new `GET /api/ops/organisations/:companyId/sites/:sitePk/workspace` route resolves the exact site assignment and returns only that site's workspace records, using the resolved data-owner UID plus site ID. It does not accept a caller-supplied owner UID or arbitrary site ID. Guard responses exclude armory inventory and handovers; site supervisors receive those records. The route returns `operationalAccessEnabled: true` for this read capability only. Assignment creation/listing and the assigned-site directory continue to report `operationalAccessEnabled: false` because they do not themselves return operational records.
 
-Shared operational access must remain disabled until the complete read/write route set is migrated to a site-owner-aware authorization model, with composite owner/site scoping, actor auditing, and tests for cross-company and cross-site isolation. Do not change this boundary by enabling access in the UI alone.
+**All operational writes remain owner-scoped.** Assigned users must not use the existing bootstrap or owner-scoped write endpoints to change the owner's workspace. Checkpoint scans, incident creation, visitor actions, pass-down creation, activity append, telemetry and supervisor management writes are not yet enabled for assigned users. The existing owner workspace endpoint remains restricted to the authenticated owner UID. Do not enable write access in the UI until each write route enforces the action matrix, resolves the exact site primary key, stores the owner's UID separately from the actor UID, and has cross-company/site isolation tests.
 
 ## Rollout status
 
@@ -24,14 +24,15 @@ Shared operational access must remain disabled until the complete read/write rou
 - Append-only assignment lifecycle events and administrator attribution: implemented; migration `0005_site_assignment_audit.sql` must be applied before using the new audit fields/endpoints.
 - Operational activity rows now distinguish the data owner from the acting user through `activity_logs.actor_uid`; migration `0006_activity_actor_audit.sql` backfills legacy rows to their existing owner UID. Current operational writes remain owner-scoped.
 - Assignment management UI: implemented in the Organisation screen for company administrators.
-- Owner-aware assigned-site context resolver: implemented but not yet used by operational routes.
+- Owner-aware assigned-site context resolver: implemented and used by the assigned-site workspace read route.
 - Authenticated assigned-site directory endpoint: implemented; it returns site metadata only and explicitly reports `operationalAccessEnabled: false`.
-- Shared operational access: not implemented.
+- Assigned-site operational reads: one exact-site workspace read endpoint is implemented; guard responses omit armory data.
+- Assigned-site operational writes: not implemented; existing writes and bootstrap remain owner-scoped.
 - Database migration: existing `site_assignments` table is part of the earlier additive organisation migration; migration execution remains a separate deployment step.
 
 ## Planned site role policy
 
-The least-privilege action matrix is defined in `src/db/site-access-policy.ts` and covered by `src/db/site-access-policy.test.ts`. It is a policy definition and regression-tested contract, not yet an authorization middleware for operational routes.
+The least-privilege action matrix is defined in `src/db/site-access-policy.ts` and covered by `src/db/site-access-policy.test.ts`. The `view_site_workspace` action is enforced by the new assigned-site read route; all other actions remain policy groundwork and are not yet enabled for assigned-user writes.
 
 | Action | Guard | Site supervisor |
 |---|---:|---:|
@@ -49,4 +50,4 @@ The least-privilege action matrix is defined in `src/db/site-access-policy.ts` a
 | Acknowledge pass-down records | No | Yes |
 | Manage armory and Maps briefings | No | Yes |
 
-Company-wide configuration, company memberships, client administration, currency settings, site ownership and destructive workspace restore are not granted by either site role. A server-side `resolveAssignedSiteContext` resolver now validates the exact site primary key, active assignment, active company, active client (when assigned), and role/action permission, then returns the data owner's UID and site context. It is groundwork only and is not yet wired into operational routes. The role policy must be enforced server-side for every route and every record query before shared-site access is enabled.
+Company-wide configuration, company memberships, client administration, currency settings, site ownership and destructive workspace restore are not granted by either site role. A server-side `resolveAssignedSiteContext` resolver validates the exact site primary key, active assignment, active company, active client (when assigned), and role/action permission, then returns the data owner's UID and site context. It is wired into the single assigned-site workspace read route. The role policy must be enforced server-side for every additional route and every record query before shared-site writes are enabled.
