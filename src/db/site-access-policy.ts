@@ -2,8 +2,8 @@ import type { SiteRole } from '../types/organisation.ts';
 
 /**
  * Least-privilege action matrix for the future site-scoped operational API.
- * This policy is not yet wired into operational routes; owner-only access remains
- * authoritative until every read/write route has been migrated and integration-tested.
+ * Assigned-site operational routes resolve this policy before reading or mutating
+ * data. Unmigrated owner-only routes remain restricted to the owning account.
  */
 export type SiteOperationalAction =
   | 'view_site_workspace'
