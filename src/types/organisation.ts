@@ -22,7 +22,7 @@ export type CompanyRole =
   | 'finance_officer';
 
 export type ClientRole = 'client_admin' | 'client_viewer';
-export type SiteRole = 'site_supervisor' | 'guard';
+export type SiteRole = 'site_supervisor' | 'guard' | 'gatehouse_operator';
 
 export interface Company {
   id: CompanyId;
