@@ -24,7 +24,8 @@ export type SiteOperationalAction =
   | 'armory_manage'
   | 'maps_briefing_manage'
   | 'vehicle_gate'
-  | 'vehicle_manage';
+  | 'vehicle_manage'
+  | 'gatehouse_view';
 
 const GUARD_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'view_site_workspace',
@@ -34,6 +35,13 @@ const GUARD_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'visitor_check_out',
   'pass_down_create',
   'activity_append',
+  'vehicle_gate',
+]);
+
+const GATEHOUSE_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
+  'gatehouse_view',
+  'visitor_check_in',
+  'visitor_check_out',
   'vehicle_gate',
 ]);
 
@@ -53,7 +61,7 @@ const SUPERVISOR_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
 ]);
 
 export function isSiteRole(value: unknown): value is SiteRole {
-  return value === 'guard' || value === 'site_supervisor';
+  return value === 'guard' || value === 'site_supervisor' || value === 'gatehouse_operator';
 }
 
 export function canPerformSiteAction(
@@ -62,5 +70,6 @@ export function canPerformSiteAction(
 ): boolean {
   if (role === 'guard') return GUARD_ACTIONS.has(action);
   if (role === 'site_supervisor') return SUPERVISOR_ACTIONS.has(action);
+  if (role === 'gatehouse_operator') return GATEHOUSE_ACTIONS.has(action);
   return false;
 }
