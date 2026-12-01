@@ -385,7 +385,8 @@ export async function recordAssignedCheckpointScan(
   ownerUid: string,
   actorUid: string,
   siteId: string,
-  checkpointId: string
+  checkpointId: string,
+  method: 'NFC' | 'QR' = 'NFC'
 ): Promise<void> {
   if (!ownerUid || !actorUid || !siteId || !checkpointId || checkpointId.length > 160) {
     throw new Error('Invalid checkpoint scan details.');
@@ -415,7 +416,7 @@ export async function recordAssignedCheckpointScan(
       guardName: actorUid,
       callsign: actorUid.slice(0, 12),
       type: 'CHECKPOINT',
-      message: `Checkpoint ${checkpointId} scanned.`,
+      message: `Checkpoint ${checkpointId} scanned via ${method}.`,
     });
   });
 }
