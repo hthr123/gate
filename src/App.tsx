@@ -375,6 +375,8 @@ export default function App() {
           if (ws.activity?.length) setActivity(ws.activity);
           if (ws.visitors) setVisitors(ws.visitors);
           if (ws.passDownLogs) setPassDownLogs(ws.passDownLogs);
+          if (ws.armoryWeapons) setArmoryWeapons(ws.armoryWeapons);
+          if (ws.armoryHandovers) setArmoryHandovers(ws.armoryHandovers);
           if (ws.briefings) {
             setSiteBriefings((prev) => ({ ...ws.briefings, ...prev }));
           }
@@ -1069,21 +1071,17 @@ export default function App() {
 
     const guardName = targetGuard ? targetGuard.name : 'Officer';
 
-    setArmoryWeapons((prev) =>
-      prev.map((w) =>
-        w.id === weaponId
-          ? {
-              ...w,
-              status: 'ISSUED',
-              assignedGuardId: guardId,
-              assignedGuardName: guardName,
-              ammunitionRounds: rounds,
-              issuedAt: formatClockNow(),
-              notes: notes || w.notes,
-            }
-          : w
-      )
-    );
+    const issuedWeapon: ArmoryWeaponRecord = {
+      ...targetWeapon, status: 'ISSUED', assignedGuardId: guardId,
+      assignedGuardName: guardName, ammunitionRounds: rounds,
+      issuedAt: formatClockNow(), notes: notes || targetWeapon.notes,
+    };
+    setArmoryWeapons((prev) => prev.map((w) => w.id === weaponId ? issuedWeapon : w));
+    if (authUser) {
+      void authedFetch('/api/ops/armory/weapons', {
+        method: 'POST', body: JSON.stringify({ weapon: issuedWeapon }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1102,21 +1100,17 @@ export default function App() {
     const targetWeapon = armoryWeapons.find((w) => w.id === weaponId);
     if (!targetWeapon) return;
 
-    setArmoryWeapons((prev) =>
-      prev.map((w) =>
-        w.id === weaponId
-          ? {
-              ...w,
-              status: 'IN_ARMORY',
-              assignedGuardId: undefined,
-              assignedGuardName: undefined,
-              issuedAt: undefined,
-              condition,
-              notes: notes ? `Returned: ${notes}` : w.notes,
-            }
-          : w
-      )
-    );
+    const returnedWeapon: ArmoryWeaponRecord = {
+      ...targetWeapon, status: 'IN_ARMORY', assignedGuardId: undefined,
+      assignedGuardName: undefined, issuedAt: undefined, condition,
+      notes: notes ? `Returned: ${notes}` : targetWeapon.notes,
+    };
+    setArmoryWeapons((prev) => prev.map((w) => w.id === weaponId ? returnedWeapon : w));
+    if (authUser) {
+      void authedFetch('/api/ops/armory/weapons', {
+        method: 'POST', body: JSON.stringify({ weapon: returnedWeapon }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1137,6 +1131,11 @@ export default function App() {
     };
 
     setArmoryHandovers((prev) => [newLog, ...prev]);
+    if (authUser) {
+      void authedFetch('/api/ops/armory/handovers', {
+        method: 'POST', body: JSON.stringify({ handover: newLog }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
