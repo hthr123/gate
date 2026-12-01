@@ -125,7 +125,7 @@ export async function revokeTemporaryVehicleAuthorisation(ownerUid: string, site
 }
 
 export async function recordVehicleMovement(ownerUid: string, actorUid: string, siteId: string, input: {
-  plateNumber: string; direction: 'entry' | 'exit'; driverName: string;
+  plateNumber: string; direction: 'entry' | 'exit'; driverName: string; driverVerified?: boolean;
   visitorName?: string; hostPerson?: string; purpose?: string; notes?: string;
 }) {
   await assertOwnedSite(ownerUid, siteId);
@@ -144,16 +144,19 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
       eq(registeredVehicles.plateNormalized, plateNormalized),
     )).limit(1);
     const now = new Date();
+    const driverListed = !!vehicle && vehicle.authorisedDrivers.length > 0;
+    const driverMatches = !!vehicle && (!driverListed || vehicle.authorisedDrivers.some((name) => name.trim().toLocaleLowerCase() === input.driverName.trim().toLocaleLowerCase()));
+    const driverVerified = input.direction === 'exit' || input.driverVerified === true;
     const registeredAndValid = !!vehicle && vehicle.status === 'active' &&
       (!vehicle.validFrom || vehicle.validFrom <= now) &&
-      (!vehicle.validUntil || vehicle.validUntil >= now);
+      (!vehicle.validUntil || vehicle.validUntil >= now) && driverMatches && driverVerified;
     let decision: 'registered' | 'temporary_approved' | 'denied' | 'exit_recorded' =
       input.direction === 'exit' ? 'exit_recorded' : registeredAndValid ? 'registered' : 'denied';
     let authorisedByUid: string | null = null;
     let movementNotes = input.notes?.trim() || null;
     let authorised = input.direction === 'exit' || registeredAndValid;
 
-    if (input.direction === 'entry' && !registeredAndValid) {
+    if (input.direction === 'entry' && !registeredAndValid && driverVerified) {
       const [candidate] = await tx.select().from(temporaryVehicleAuthorisations).where(and(
         eq(temporaryVehicleAuthorisations.ownerUid, ownerUid),
         eq(temporaryVehicleAuthorisations.siteId, siteId),
@@ -164,7 +167,7 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
         lt(temporaryVehicleAuthorisations.entriesUsed, temporaryVehicleAuthorisations.entriesAllowed),
       )).orderBy(desc(temporaryVehicleAuthorisations.createdAt)).limit(1);
 
-      if (candidate) {
+      if (candidate && candidate.driverName.trim().toLocaleLowerCase() === input.driverName.trim().toLocaleLowerCase()) {
         const [claimed] = await tx.update(temporaryVehicleAuthorisations).set({
           entriesUsed: sql`${temporaryVehicleAuthorisations.entriesUsed} + 1`,
           updatedAt: now,
@@ -188,7 +191,7 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
     const [movement] = await tx.insert(vehicleMovements).values({
       ownerUid, actorUid, siteId, vehicleId: vehicle?.id ?? null,
       plateNumber: input.plateNumber.trim().toUpperCase(), direction: input.direction,
-      decision, driverName: input.driverName.trim(),
+      decision, driverName: input.driverName.trim(), driverVerified: input.direction === 'exit' ? false : input.driverVerified === true,
       visitorName: input.visitorName?.trim() || null, hostPerson: input.hostPerson?.trim() || null,
       purpose: input.purpose?.trim() || null, authorisedByUid, occurredAt: now,
       notes: movementNotes,
