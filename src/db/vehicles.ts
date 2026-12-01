@@ -3,7 +3,7 @@ import { db } from './index.ts';
 import { registeredVehicles, vehicleMovements } from './schema.ts';
 
 function cleanPlate(value: string) {
-  return value.trim().toUpperCase().replace(/[\\s-]+/g, '');
+  return value.trim().toUpperCase().replace(/[\s-]+/g, '');
 }
 
 export async function listRegisteredVehicles(ownerUid: string, siteId: string, search = '') {
@@ -31,7 +31,7 @@ export async function registerVehicle(ownerUid: string, actorUid: string, siteId
       plateNormalized.length > 24 ||
       (input.organisation && input.organisation.length > 160) ||
       (input.notes && input.notes.length > 2000) ||
-      (input.photographUrl && (!/^https:\\/\\//i.test(input.photographUrl) || input.photographUrl.length > 2048)) ||
+      (input.photographUrl && (!input.photographUrl.startsWith('https://') || input.photographUrl.length > 2048)) ||
       (input.authorisedDrivers && (!Array.isArray(input.authorisedDrivers) || input.authorisedDrivers.length > 30 || input.authorisedDrivers.some((v) => typeof v !== 'string' || !v.trim() || v.length > 160)))) {
     throw new Error('Invalid vehicle registration details.');
   }
