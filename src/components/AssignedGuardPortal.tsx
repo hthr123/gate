@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
-import type { Checkpoint, CheckpointScanSubmission, Incident, IncidentSeverity, SiteConfig } from '../types';
+import { IncidentSeverity, IncidentStatus, type Checkpoint, type CheckpointScanSubmission, type Incident, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
   companyId: number;
@@ -30,7 +30,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
   const [scannerOpen, setScannerOpen] = useState(false);
   const [incidentTitle, setIncidentTitle] = useState('');
   const [incidentZone, setIncidentZone] = useState('');
-  const [severity, setSeverity] = useState<IncidentSeverity>('MEDIUM');
+  const [severity, setSeverity] = useState<IncidentSeverity>(IncidentSeverity.MEDIUM);
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
@@ -73,7 +73,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
     const incident: Incident = {
       id: makeId(), siteId: assignedSite.siteId, title: incidentTitle.trim(),
       zone: incidentZone.trim() || 'Unspecified', x: 0, y: 0, severity,
-      status: 'OPEN', reportedAt: new Date().toISOString(), assignedGuardId: '',
+      status: IncidentStatus.OPEN, reportedAt: new Date().toISOString(), assignedGuardId: '',
       assignedGuardName: 'Reporting officer', description: description.trim(),
     };
     try {
