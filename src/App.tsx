@@ -4,6 +4,7 @@ import { AuthGate } from './components/AuthGate';
 import { ArmoryView } from './components/ArmoryView';
 import { CheckpointQrPrintModal } from './components/CheckpointQrPrintModal';
 import { CheckpointScannerModal } from './components/CheckpointScannerModal';
+import { SecureCheckpointScannerModal } from './components/SecureCheckpointScannerModal';
 import { CheckpointsView } from './components/CheckpointsView';
 import { CloudSyncStatusModal } from './components/CloudSyncStatusModal';
 import { DispatchCheckInModal } from './components/DispatchCheckInModal';
@@ -944,15 +945,32 @@ export default function App() {
       message: `Manual verification scan logged for ${cp.code} (${cp.label})`,
     });
 
-    void authedFetch('/api/ops/checkpoints/scan', {
-      method: 'POST',
-      body: JSON.stringify({ checkpoint: updatedCp, activityEntry }),
-    }).catch(console.error);
+    if (DEMO_MODE) {
+      void authedFetch('/api/ops/checkpoints/scan', {
+        method: 'POST',
+        body: JSON.stringify({ checkpoint: updatedCp, activityEntry }),
+      }).catch(console.error);
+    }
   };
 
-  const handleScanComplete = (submission: CheckpointScanSubmission) => {
+  const handleScanComplete = async (submission: CheckpointScanSubmission) => {
     const cp = checkpoints.find((c) => c.id === submission.checkpointId);
     if (!cp) return;
+
+    if (!DEMO_MODE) {
+      if (!submission.credential || !submission.method) {
+        throw new Error('A valid NFC or QR checkpoint credential is required.');
+      }
+      const response = await authedFetch(
+        `/api/ops/checkpoints/${encodeURIComponent(cp.siteId)}/${encodeURIComponent(cp.id)}/scan`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ credential: submission.credential, method: submission.method }),
+        },
+      );
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Checkpoint scan was rejected.');
+    }
 
     const timeStr = formatClockNow();
     const guard = guards.find((g) => g.id === submission.guardId);
@@ -2116,8 +2134,22 @@ export default function App() {
         />
       )}
 
-      {qrScannerModalOpen && (
+      {qrScannerModalOpen && DEMO_MODE && (
         <CheckpointScannerModal
+          site={activeSite}
+          checkpoints={siteCheckpoints}
+          guards={siteGuards}
+          preselectedCheckpointId={scannerCheckpointId}
+          onScanComplete={handleScanComplete}
+          onClose={() => {
+            setQrScannerModalOpen(false);
+            setScannerCheckpointId(null);
+          }}
+        />
+      )}
+
+      {qrScannerModalOpen && !DEMO_MODE && (
+        <SecureCheckpointScannerModal
           site={activeSite}
           checkpoints={siteCheckpoints}
           guards={siteGuards}
