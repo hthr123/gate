@@ -23,7 +23,8 @@ export type SiteOperationalAction =
   | 'pass_down_acknowledge'
   | 'armory_manage'
   | 'maps_briefing_manage'
-  | 'vehicle_gate'
+  | 'vehicle_lookup'
+  | 'vehicle_entry'
   | 'vehicle_manage'
   | 'gatehouse_view';
 
@@ -31,22 +32,24 @@ const GUARD_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'view_site_workspace',
   'checkpoint_scan',
   'incident_create',
-  'visitor_check_in',
-  'visitor_check_out',
   'pass_down_create',
   'activity_append',
-  'vehicle_gate',
 ]);
 
 const GATEHOUSE_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'gatehouse_view',
   'visitor_check_in',
   'visitor_check_out',
-  'vehicle_gate',
+  'vehicle_lookup',
+  'vehicle_entry',
 ]);
 
 const SUPERVISOR_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   ...GUARD_ACTIONS,
+  'visitor_check_in',
+  'visitor_check_out',
+  'vehicle_lookup',
+  'vehicle_entry',
   'guard_telemetry_write',
   'checkpoint_configure',
   'incident_resolve',
