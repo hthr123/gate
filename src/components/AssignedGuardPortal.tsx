@@ -123,6 +123,43 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
     finally { setResolvingId(null); }
   };
 
+  const submitPassDown = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!shiftWindow.trim() || !outgoingName.trim() || !outgoingCallsign.trim() || !incomingName.trim() || !incomingCallsign.trim()) return;
+    setSavingPassDown(true); setError(''); setNotice('');
+    const record: PassDownLogRecord = {
+      id: makeId().replace('INC-', 'PD-'), siteId: assignedSite.siteId, shiftName, shiftWindow: shiftWindow.trim(),
+      outgoingGuardName: outgoingName.trim(), outgoingGuardCallsign: outgoingCallsign.trim(),
+      incomingGuardName: incomingName.trim(), incomingGuardCallsign: incomingCallsign.trim(),
+      keysAccountedFor: keysAccounted, radiosAccountedFor: radiosAccounted, equipmentNotes: equipmentNotes.trim(),
+      patrolVehicleMileage: vehicleMileage.trim() ? Number(vehicleMileage) : undefined,
+      standingOrders: standingOrdersText.split(String.fromCharCode(10)).map(line => line.trim()).filter(Boolean),
+      openHazards: openHazards.trim(), acknowledged: false, loggedAt: new Date().toISOString(),
+    };
+    try {
+      const response = await authedFetch(base + '/pass-downs', { method: 'POST', body: JSON.stringify({ record }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Shift handover could not be submitted.');
+      setShiftWindow(''); setOutgoingName(''); setOutgoingCallsign(''); setIncomingName(''); setIncomingCallsign('');
+      setEquipmentNotes(''); setVehicleMileage(''); setStandingOrdersText(''); setOpenHazards('');
+      await refresh(); setNotice('Shift handover submitted for supervisor review.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to submit shift handover.'); }
+    finally { setSavingPassDown(false); }
+  };
+
+  const acknowledgePassDown = async (passDownId: string) => {
+    if (assignedSite.role !== 'site_supervisor') return;
+    setAcknowledgingId(passDownId); setError(''); setNotice('');
+    try {
+      const response = await authedFetch(base + '/pass-downs/' + encodeURIComponent(passDownId) + '/acknowledge', { method: 'POST' });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Handover acknowledgement failed.');
+      await refresh(); setNotice('Handover acknowledged and recorded in the audit trail.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to acknowledge handover.'); }
+    finally { setAcknowledgingId(null); }
+  };
+
+  const sortedPassDowns = useMemo(() => [...passDowns].sort((a,b) => String(b.loggedAt).localeCompare(String(a.loggedAt))).slice(0,12), [passDowns]);
   const sortedIncidents = useMemo(() => [...incidents].sort((a,b) => String(b.reportedAt).localeCompare(String(a.reportedAt))).slice(0,8), [incidents]);
   if (loading) return <div className="min-h-screen p-8 text-sm text-slate-500">Loading assigned Guard workspace…</div>;
   return <main className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
