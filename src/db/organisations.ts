@@ -4,6 +4,7 @@ import {
   clients,
   companies,
   companyMemberships,
+  sites,
 } from './schema.ts';
 
 const COMPANY_ADMIN_ROLES = ['company_owner', 'system_admin', 'operations_manager'] as const;
@@ -143,4 +144,72 @@ export async function listClientsForCompany(userUid: string, companyId: number) 
       eq(clients.companyId, companyId),
       eq(clients.status, 'active'),
     ));
+}
+
+/**
+ * Links one of the caller's existing sites to a client in their company.
+ * A legacy site can only be claimed by its current owner; the client must belong
+ * to the same company and the caller must have an active company-admin role.
+ */
+export async function assignOwnedSiteToClient(
+  userUid: string,
+  companyId: number,
+  clientId: number,
+  siteId: string
+) {
+  if (
+    !userUid ||
+    !Number.isSafeInteger(companyId) || companyId <= 0 ||
+    !Number.isSafeInteger(clientId) || clientId <= 0 ||
+    typeof siteId !== 'string' || !siteId.trim() || siteId.length > 160
+  ) {
+    throw new Error('Invalid site assignment details.');
+  }
+
+  return db.transaction(async (tx) => {
+    const [membership] = await tx
+      .select({ id: companyMemberships.id })
+      .from(companyMemberships)
+      .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+      .where(and(
+        eq(companyMemberships.companyId, companyId),
+        eq(companyMemberships.userUid, userUid),
+        eq(companyMemberships.status, 'active'),
+        eq(companies.status, 'active'),
+        inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+      ))
+      .limit(1);
+
+    if (!membership) {
+      throw new Error('You do not have permission to assign sites for this company.');
+    }
+
+    const [client] = await tx
+      .select({ id: clients.id })
+      .from(clients)
+      .where(and(
+        eq(clients.id, clientId),
+        eq(clients.companyId, companyId),
+        eq(clients.status, 'active'),
+      ))
+      .limit(1);
+
+    if (!client) {
+      throw new Error('Client not found in this company.');
+    }
+
+    const [site] = await tx
+      .update(sites)
+      .set({ companyId, clientId, updatedAt: new Date() })
+      .where(and(
+        eq(sites.ownerUid, userUid),
+        eq(sites.siteId, siteId.trim()),
+      ))
+      .returning({ siteId: sites.siteId, companyId: sites.companyId, clientId: sites.clientId });
+
+    if (!site) {
+      throw new Error('Site not found or not owned by the requesting user.');
+    }
+    return site;
+  });
 }
