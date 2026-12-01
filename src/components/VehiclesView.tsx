@@ -15,11 +15,12 @@ interface Movement {
 interface Props {
   site: SiteConfig;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  demoMode?: boolean;
 }
 const fieldClass = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50';
 const secondaryClass = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800';
-export function VehiclesView({ site, authedFetch }: Props) {
+export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const [vehicles, setVehicles] = useState<RegisteredVehicle[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [search, setSearch] = useState('');
@@ -115,14 +116,14 @@ export function VehiclesView({ site, authedFetch }: Props) {
   return <div className="space-y-5">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div><h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Vehicle Management</h2><p className="text-sm text-slate-500 dark:text-slate-400">Registered vehicles and gate movement records · {site.name}</p></div>
-      <button className={buttonClass} onClick={() => setShowRegistration(v => !v)}><Plus size={16}/> Register vehicle</button>
+      <button disabled={demoMode} title={demoMode ? 'Demo preview is read-only' : undefined} className={buttonClass} onClick={() => setShowRegistration(v => !v)}><Plus size={16}/> Register vehicle</button>
     </div>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div className="text-xs text-slate-500">Vehicles in register</div><div className="mt-1 text-2xl font-semibold">{vehicles.length}</div></div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div className="text-xs text-slate-500">Active authorisations</div><div className="mt-1 text-2xl font-semibold text-emerald-600">{activeCount}</div></div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div className="text-xs text-slate-500">Suspended records</div><div className="mt-1 text-2xl font-semibold text-rose-600">{suspendedCount}</div></div>
     </div>
-    {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
+    {demoMode && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">Demo preview is read-only. Vehicle records are not persisted here because no operational database is connected.</div>}\n    {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">{notice}</div>}
     {showRegistration && <form onSubmit={register} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
       <div><h3 className="font-semibold">Register a vehicle</h3><p className="text-xs text-slate-500">Complete this during a quieter administrative period. Registration applies to this site only.</p></div>
@@ -137,14 +138,14 @@ export function VehiclesView({ site, authedFetch }: Props) {
         <label className="text-xs text-slate-500">Valid until<input type="date" value={validUntil} onChange={e=>setValidUntil(e.target.value)} className={fieldClass}/></label>
         <label className="text-xs text-slate-500 sm:col-span-2 lg:col-span-3">Vehicle photograph HTTPS URL (optional)<input type="url" value={photoUrl} onChange={e=>setPhotoUrl(e.target.value)} className={fieldClass} placeholder="https://..."/><span className="mt-1 block text-[11px]">Direct camera upload will be added with secure storage; do not use a public link for sensitive images.</span></label>
       </div>
-      <div className="flex flex-wrap gap-2"><button disabled={saving} className={buttonClass}>Save vehicle</button><button type="button" className={secondaryClass} onClick={()=>setShowRegistration(false)}>Cancel</button></div>
+      <div className="flex flex-wrap gap-2"><button disabled={saving || demoMode} className={buttonClass}>Save vehicle</button><button type="button" className={secondaryClass} onClick={()=>setShowRegistration(false)}>Cancel</button></div>
     </form>}
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)]">
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 p-3"><h3 className="font-semibold text-sm">Authorised vehicle register</h3><div className="relative w-52 max-w-[55%]"><Search className="absolute left-2.5 top-2.5 text-slate-400" size={14}/><input value={search} onChange={e=>setSearch(e.target.value)} className={fieldClass+' pl-8 py-1.5 text-xs'} placeholder="Search plate or owner"/></div></div>
         {loading ? <p className="p-6 text-sm text-slate-500">Loading vehicle records…</p> : vehicles.length === 0 ? <div className="p-8 text-center text-sm text-slate-500"><CarFront className="mx-auto mb-2" size={28}/>{search ? 'No matching vehicles.' : 'No vehicles registered at this site yet.'}</div> : <div className="divide-y divide-slate-100 dark:divide-slate-800">{vehicles.map(v=><div key={v.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0"><div className="flex items-center gap-2"><span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{v.plateNumber}</span><span className={'rounded-full px-2 py-0.5 text-[10px] font-semibold '+(v.status==='active'?'bg-emerald-100 text-emerald-700':v.status==='suspended'?'bg-rose-100 text-rose-700':'bg-amber-100 text-amber-700')}>{v.status}</span></div><p className="text-sm text-slate-700 dark:text-slate-300">{v.colour} {v.make} {v.model} · {v.registeredOwner}</p><p className="text-xs text-slate-500">{v.organisation || 'No organisation'} · Drivers: {v.authorisedDrivers?.join(', ') || 'Not specified'}</p></div>
-          <div className="flex shrink-0 gap-2">{v.status==='active'?<button className={secondaryClass+' text-xs'} onClick={()=>void changeStatus(v,'suspended')}><Ban size={13}/> Suspend</button>:<button className={secondaryClass+' text-xs'} onClick={()=>void changeStatus(v,'active')}><ShieldCheck size={13}/> Activate</button>}</div>
+          <div className="flex shrink-0 gap-2">{v.status==='active'?<button disabled={demoMode} className={secondaryClass+' text-xs'} onClick={()=>void changeStatus(v,'suspended')}><Ban size={13}/> Suspend</button>:<button disabled={demoMode} className={secondaryClass+' text-xs'} onClick={()=>void changeStatus(v,'active')}><ShieldCheck size={13}/> Activate</button>}</div>
         </div>)}</div>}
       </section>
       <div className="space-y-4">
@@ -155,7 +156,7 @@ export function VehiclesView({ site, authedFetch }: Props) {
           <label className="block text-xs text-slate-500">Driver name *<input required value={driverName} onChange={e=>setDriverName(e.target.value)} className={fieldClass} placeholder="Confirm driver identity"/></label>
           <label className="block text-xs text-slate-500">Host / person being visited<input value={host} onChange={e=>setHost(e.target.value)} className={fieldClass}/></label>
           <label className="block text-xs text-slate-500">Purpose<input value={purpose} onChange={e=>setPurpose(e.target.value)} className={fieldClass}/></label>
-          <button disabled={saving} className={buttonClass+' w-full'}><CheckCircle2 size={15}/> Record {direction}</button>
+          <button disabled={saving || demoMode} className={buttonClass+' w-full'}><CheckCircle2 size={15}/> Record {direction}</button>
         </form>
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           <div className="border-b border-slate-200 dark:border-slate-800 p-3"><h3 className="font-semibold text-sm">Recent gate movements</h3><p className="text-xs text-slate-500">{onSiteCount} vehicles currently on site (based on loaded movement history)</p></div>
