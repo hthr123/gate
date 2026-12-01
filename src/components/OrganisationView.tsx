@@ -36,6 +36,17 @@ interface SiteAssignmentOption {
   status: string;
   assignedAt: string;
 }
+interface SiteAssignmentEventOption {
+  id: number;
+  assignmentId: number;
+  siteId: string;
+  siteName: string;
+  action: 'assigned' | 'revoked';
+  actorUid?: string | null;
+  targetUid?: string | null;
+  role: 'site_supervisor' | 'guard';
+  occurredAt: string;
+}
 interface OrganisationViewProps {
   sites: SiteConfig[];
   authFetch: (input: string, init?: RequestInit) => Promise<Response>;
@@ -58,6 +69,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [companySites, setCompanySites] = useState<CompanySiteOption[]>([]);
   const [siteAssignments, setSiteAssignments] = useState<SiteAssignmentOption[]>([]);
+  const [siteAssignmentEvents, setSiteAssignmentEvents] = useState<SiteAssignmentEventOption[]>([]);
   const [assignmentEmail, setAssignmentEmail] = useState('');
   const [assignmentRole, setAssignmentRole] = useState<'site_supervisor' | 'guard'>('guard');
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
@@ -147,6 +159,20 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   }, [authFetch, selectedCompanyId, canAdministerCompany]);
 
   useEffect(() => { void loadSiteAssignments(); }, [loadSiteAssignments]);
+  const loadSiteAssignmentEvents = useCallback(async () => {
+    if (!selectedCompanyId || !canAdministerCompany) { setSiteAssignmentEvents([]); return; }
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/site-assignment-events`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to load assignment history.');
+      setSiteAssignmentEvents(Array.isArray(data.events) ? data.events as SiteAssignmentEventOption[] : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load assignment history.');
+    }
+  }, [authFetch, selectedCompanyId, canAdministerCompany]);
+
+  useEffect(() => { void loadSiteAssignmentEvents(); }, [loadSiteAssignmentEvents]);
+
 
   const submitSiteAssignment = async (event: FormEvent) => {
     event.preventDefault();
@@ -160,7 +186,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to assign user to site.');
       setAssignmentEmail('');
-      await loadSiteAssignments();
+      await Promise.all([loadSiteAssignments(), loadSiteAssignmentEvents()]);
       setNotice('Site assignment saved. Operational workspace access is not enabled by this assignment yet.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to assign user to site.');
@@ -177,7 +203,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to revoke site assignment.');
-      await loadSiteAssignments();
+      await Promise.all([loadSiteAssignments(), loadSiteAssignmentEvents()]);
       setNotice('Site assignment revoked.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to revoke site assignment.');
@@ -452,6 +478,19 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
                   {assignment.status === 'active' && <button type="button" onClick={() => void revokeSiteAssignment(assignment.id)} disabled={busy} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300">Revoke</button>}
                 </div>
               ))}
+            </div>
+            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Assignment activity history</h3>
+              <p className="mt-1 text-xs text-slate-500">The system records the administrator UID, assigned user, role and timestamp for each assignment or revocation. Latest 200 events are shown.</p>
+              <div className="mt-3 space-y-2">
+                {siteAssignmentEvents.length === 0 ? <p className="text-sm text-slate-500">No assignment events recorded yet.</p> : siteAssignmentEvents.map((event) => (
+                  <div key={event.id} className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
+                    <div className="font-medium text-slate-800 dark:text-slate-100">{event.action === 'assigned' ? 'Assigned' : 'Revoked'} · {event.siteName} · {event.role.replaceAll('_', ' ')}</div>
+                    <div className="mt-1 text-slate-500">Target UID: {event.targetUid || 'Account unavailable'} · Actor UID: {event.actorUid || 'Account unavailable'}</div>
+                    <div className="mt-1 text-slate-500">{new Date(event.occurredAt).toLocaleString()}</div>
+                  </div>
+                ))}
+              </div>
             </div>
             <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">Access safeguard: assignment records are not operational permissions yet. Guards and supervisors cannot use these records to access a site workspace until the server-side access rollout is completed.</p>
           </section>}
