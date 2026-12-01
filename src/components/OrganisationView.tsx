@@ -10,6 +10,13 @@ interface CompanyOption {
   defaultCurrency: string;
   role: string;
 }
+interface CompanySiteOption {
+  siteId: string;
+  name: string;
+  address: string;
+  clientId: number | null;
+  clientName: string | null;
+}
 interface ClientOption {
   id: number;
   companyId: number;
@@ -38,6 +45,7 @@ const CURRENCY_OPTIONS = [
 export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
+  const [companySites, setCompanySites] = useState<CompanySiteOption[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [companyLegalName, setCompanyLegalName] = useState('');
@@ -97,6 +105,21 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   }, [authFetch, selectedCompanyId]);
 
   useEffect(() => { void loadClients(); }, [loadClients]);
+
+  const loadCompanySites = useCallback(async () => {
+    if (!selectedCompanyId) { setCompanySites([]); return; }
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/sites`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to load company sites.');
+      setCompanySites(Array.isArray(data.sites) ? data.sites as CompanySiteOption[] : []);
+    } catch (err) {
+      setCompanySites([]);
+      setError(err instanceof Error ? err.message : 'Unable to load company sites.');
+    }
+  }, [authFetch, selectedCompanyId]);
+
+  useEffect(() => { void loadCompanySites(); }, [loadCompanySites]);
 
   useEffect(() => {
     if (!selectedCompanyId) { setCompanyCurrencies([]); return; }
@@ -188,6 +211,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to assign site.');
       setNotice('Site assigned to the selected client.');
+      await loadCompanySites();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to assign site.');
     } finally { setBusy(false); }
@@ -314,6 +338,22 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
             </label>
             <button className={buttonClass} disabled={busy || companyCurrencies.length === 0}>Save currency settings</button>
           </form>
+        </section>}
+
+        {selectedCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">Sites in this company</h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Sites already linked to this security company and their client allocation.</p>
+          {companySites.length === 0 ? <p className="mt-4 text-sm text-slate-500">No sites have been linked to this company yet.</p> : (
+            <div className="mt-4 grid gap-2 md:grid-cols-2">
+              {companySites.map((site) => (
+                <div key={site.siteId} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                  <div className="font-medium text-slate-900 dark:text-white">{site.name}</div>
+                  <div className="mt-1 text-xs text-slate-500">{site.address}</div>
+                  <div className="mt-2 text-xs text-slate-600 dark:text-slate-300">Client: {site.clientName ?? 'Unassigned'}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>}
 
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">Assign a monitored site</h2>
