@@ -22,8 +22,8 @@
 
 ## Rollout status
 
-The owner workspace now has a secure tag provisioning modal and a credential-verified patrol scan screen. The assigned-site supervisor credential endpoint is also available. The new database migration `0013_checkpoint_credentials.sql` is still additive and has **not** been applied to any database.
+The owner workspace has secure tag provisioning and credential-verified scanning. Assigned-site guards and supervisors are now routed to a dedicated mobile-friendly Guard portal with checkpoint scanning through the exact assigned-site endpoint and an independent incident-report form. The authenticated user is the actor recorded by the server; the portal does not let a guard choose or impersonate another officer. The new database migration `0013_checkpoint_credentials.sql` is still additive and has **not** been applied to any database.
 
-The dedicated assigned-site guard/supervisor portal has not yet been connected to these new scanner components. The public preview is demo-only and cannot exercise the live database workflow.
+The public preview is demo-only and cannot exercise the live database workflow.
 
 Do not use this workflow operationally until migration review, verified backup, explicit migration approval, live Firebase/PostgreSQL integration tests, NFC device tests, revocation tests and cross-site rejection tests are complete.
