@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CarFront, CheckCircle2, Clock3, LogIn, LogOut, Plus, Search, ShieldAlert, ShieldCheck, Ban } from 'lucide-react';
+import { CarFront, CheckCircle2, LogIn, LogOut, Plus, Search, ShieldCheck, Ban } from 'lucide-react';
 import type { SiteConfig } from '../types';
 
 type VehicleStatus = 'active' | 'suspended' | 'expired';
