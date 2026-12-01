@@ -20,12 +20,13 @@ import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
-import { listAssignedSitesForUser } from './src/db/site-access.ts';
+import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
   insertIncidentRecord,
   loadWorkspaceForUser,
+  loadWorkspaceForAssignedSite,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
   upsertCheckpointRecord,
@@ -412,6 +413,52 @@ async function startServer() {
     } catch (error) {
       console.error('GET /api/ops/assigned-sites error:', error);
       res.status(500).json({ error: 'Unable to load assigned sites.' });
+    }
+  });
+
+
+  // Assigned users receive a single, exact site workspace. The site owner UID
+  // is resolved server-side; callers cannot choose an owner or arbitrary siteId.
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/workspace', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or site ID.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'view_site_workspace'
+      );
+      const workspace = await loadWorkspaceForAssignedSite(
+        context.ownerUid, context.siteId, context.role
+      );
+      if (!workspace) {
+        res.status(404).json({ error: 'Assigned site workspace was not found.' });
+        return;
+      }
+      res.json({
+        empty: false,
+        workspace,
+        site: {
+          sitePk: context.sitePk,
+          siteId: context.siteId,
+          companyId: context.companyId,
+          clientId: context.clientId,
+          role: context.role,
+        },
+        operationalAccessEnabled: true,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to access this site workspace.' });
+        return;
+      }
+      console.error('GET assigned site workspace error:', error);
+      res.status(500).json({ error: 'Unable to load assigned site workspace.' });
     }
   });
 
