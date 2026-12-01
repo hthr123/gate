@@ -2,6 +2,7 @@ import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
   doublePrecision,
+  foreignKey,
   integer,
   jsonb,
   pgTable,
@@ -134,7 +135,14 @@ export const sites = pgTable(
     zoneOptions: jsonb('zone_options').$type<string[]>().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('sites_owner_site_idx').on(table.ownerUid, table.siteId)]
+  (table) => [
+    uniqueIndex('sites_owner_site_idx').on(table.ownerUid, table.siteId),
+    foreignKey({
+      name: 'sites_client_company_fk',
+      columns: [table.clientId, table.companyId],
+      foreignColumns: [clients.id, clients.companyId],
+    }),
+  ]
 );
 
 export const guards = pgTable(
