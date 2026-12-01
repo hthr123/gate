@@ -146,10 +146,7 @@ export const siteAssignmentEvents = pgTable(
     targetUid: text('target_uid').references(() => users.uid, { onDelete: 'set null' }),
     role: text('role').notNull(),
     occurredAt: timestamp('occurred_at').defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex('site_assignment_events_id_idx').on(table.id),
-  ]
+  }
 );
 
 export const sites = pgTable(
