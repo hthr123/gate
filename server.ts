@@ -1156,6 +1156,34 @@ async function startServer() {
     }
   });
 
+  // Secure owner-workspace checkpoint scan. A checkpoint ID alone is never sufficient.
+  app.post('/api/ops/checkpoints/:siteId/:checkpointId/scan', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const siteId = String(req.params.siteId || '');
+      const checkpointId = String(req.params.checkpointId || '');
+      const credential = req.body?.credential;
+      const method = req.body?.method;
+      if (!siteId.trim() || siteId.length > 160 || !checkpointId.trim() || checkpointId.length > 160 ||
+          typeof credential !== 'string' || credential.length < 32 || credential.length > 128 ||
+          !['NFC', 'QR'].includes(method)) {
+        res.status(400).json({ error: 'A valid checkpoint secret and NFC or QR method are required.' }); return;
+      }
+      const valid = await verifyCheckpointCredential(req.user!.uid, siteId, checkpointId, credential);
+      if (!valid) {
+        res.status(403).json({ error: 'Checkpoint secret is invalid, revoked or belongs to another site.' }); return;
+      }
+      await recordAssignedCheckpointScan(req.user!.uid, req.user!.uid, siteId, checkpointId, method);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('Checkpoint not found')) {
+        res.status(404).json({ error: 'Checkpoint not found in your workspace.' }); return;
+      }
+      console.error('POST secure owner checkpoint scan error:', error);
+      res.status(400).json({ error: 'Unable to record secure checkpoint scan.' });
+    }
+  });
+
   // Create incident + photo evidence
   app.post('/api/ops/incidents', requireAuth, async (req: AuthRequest, res) => {
     try {
