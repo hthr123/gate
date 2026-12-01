@@ -26,6 +26,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
+import { listRegisteredVehicles, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements } from './src/db/vehicles.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
@@ -1091,6 +1092,94 @@ async function startServer() {
     }
   });
 
+
+
+  // Registered vehicle directory: gate staff can search; only supervisors can register or suspend.
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicles', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_gate');
+      const vehicles = await listRegisteredVehicles(context.ownerUid, context.siteId, String(req.query.search ?? '').slice(0, 100));
+      res.json({ vehicles });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to access this site vehicle register.' }); return;
+      }
+      console.error('GET assigned vehicle register error:', error);
+      res.status(400).json({ error: 'Unable to load vehicle register.' });
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/vehicles', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_manage');
+      const vehicle = await registerVehicle(context.ownerUid, req.user!.uid, context.siteId, req.body?.vehicle ?? {});
+      res.status(201).json({ vehicle });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may register vehicles.' }); return;
+      }
+      if (message.toLowerCase().includes('unique constraint')) {
+        res.status(409).json({ error: 'That registration number is already registered at this site.' }); return;
+      }
+      console.error('POST assigned vehicle registration error:', error);
+      res.status(400).json({ error: 'Unable to register vehicle.' });
+    }
+  });
+
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/vehicles/:vehicleId/status', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk), vehicleId = Number(req.params.vehicleId);
+      const status = req.body?.status;
+      if (!Number.isSafeInteger(vehicleId) || vehicleId <= 0 || !['active', 'suspended', 'expired'].includes(status)) {
+        res.status(400).json({ error: 'Invalid vehicle status update.' }); return;
+      }
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_manage');
+      const vehicle = await setRegisteredVehicleStatus(context.ownerUid, req.user!.uid, context.siteId, vehicleId, status);
+      res.json({ vehicle });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may change vehicle status.' }); return;
+      }
+      res.status(404).json({ error: 'Vehicle not found at this site.' });
+    }
+  });
+
+  // Every gate decision is retained, including unknown or suspended vehicles denied entry.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_gate');
+      const result = await recordVehicleMovement(context.ownerUid, req.user!.uid, context.siteId, req.body?.movement ?? {});
+      res.status(result.authorised ? 201 : 200).json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to record vehicle movements at this site.' }); return;
+      }
+      console.error('POST vehicle movement error:', error);
+      res.status(400).json({ error: 'Unable to record vehicle movement.' });
+    }
+  });
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_gate');
+      const movements = await listVehicleMovements(context.ownerUid, context.siteId);
+      res.json({ movements });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to view vehicle history at this site.' }); return;
+      }
+      res.status(400).json({ error: 'Unable to load vehicle movement history.' });
+    }
+  });
 
   // Assigned guards and supervisors can check visitors in at their exact site.
   // The site, visitor ID, status and timestamps are all server-controlled.
