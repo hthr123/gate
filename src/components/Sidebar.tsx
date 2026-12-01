@@ -1,6 +1,7 @@
 import {
   Activity,
   BellRing,
+  Building2,
   CalendarClock,
   CheckSquare,
   ClipboardCheck,
@@ -35,6 +36,7 @@ interface SidebarProps {
   onToggleSimulation: () => void;
   onResetDemo: () => void;
   allowDemoReset?: boolean;
+  isAuthenticated?: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
   mobileOpen: boolean;
@@ -60,6 +62,7 @@ export function Sidebar({
   onToggleSimulation,
   onResetDemo,
   allowDemoReset = true,
+  isAuthenticated = false,
   isDark,
   onToggleTheme,
   mobileOpen,
@@ -86,6 +89,7 @@ export function Sidebar({
     { id: 'passdown', label: 'Pass-Down Log', icon: ClipboardCheck },
     { id: 'shifts', label: 'Shift Schedule', icon: CalendarClock },
     { id: 'reports', label: 'Reports & DAR', icon: FileBarChart2 },
+    ...(isAuthenticated ? [{ id: 'organisation' as NavTab, label: 'Organisation', icon: Building2 }] : []),
   ];
 
   const activeSite = sites.find((s) => s.id === activeSiteId) ?? sites[0];
@@ -141,7 +145,7 @@ export function Sidebar({
             <MapPin className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-slate-400" />
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-            {activeSite.address}
+            {activeSite?.address ?? 'No site selected'}
           </p>
         </div>
 
