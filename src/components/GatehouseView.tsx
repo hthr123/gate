@@ -31,7 +31,7 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
   const [visitorName, setVisitorName] = useState('');
   const [visitorCompany, setVisitorCompany] = useState('');
   const [visitorPurpose, setVisitorPurpose] = useState<VisitorPurpose>('client_guest');
-  const [visitorHost, setVisitorHost] = useState('');
+  const [visitorHost, setVisitorHost] = useState('');\n  const [receptionContactName, setReceptionContactName] = useState('');
   const [visitorPlate, setVisitorPlate] = useState('');
   const [visitorNotes, setVisitorNotes] = useState('');
   const currentVisitors = useMemo(() => visitors.filter(v => v.siteId === site.id && v.status === 'ON_SITE'), [visitors, site.id]);
@@ -68,15 +68,15 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
 
   const checkInVisitor = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!visitorName.trim() || !visitorCompany.trim() || !visitorHost.trim()) return;
+    if (!visitorName.trim() || !visitorCompany.trim() || !visitorHost.trim() || !receptionContactName.trim()) return;
     onAddVisitor({
       siteId: site.id, visitorName: visitorName.trim(), company: visitorCompany.trim(),
       purpose: visitorPurpose, vehiclePlate: visitorPlate.trim() || undefined,
       badgeNumber: 'G-' + Math.floor(1000 + Math.random() * 9000),
-      hostPerson: visitorHost.trim(), notes: visitorNotes.trim() || undefined,
+      hostPerson: visitorHost.trim(), receptionContactName: receptionContactName.trim(), receptionConfirmedAt: new Date().toISOString(), notes: visitorNotes.trim() || undefined,
     });
     setMessage('Visitor check-in recorded.'); setVisitorName(''); setVisitorCompany('');
-    setVisitorHost(''); setVisitorPlate(''); setVisitorNotes(''); setVisitorPurpose('client_guest');
+    setVisitorHost(''); setReceptionContactName(''); setVisitorPlate(''); setVisitorNotes(''); setVisitorPurpose('client_guest');
   };
 
   return <div className="space-y-5">
@@ -102,12 +102,12 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
         <div className="flex items-start gap-2 text-xs text-slate-500"><PhoneCall size={15} className="mt-0.5 shrink-0"/>Unknown or suspended vehicles must not enter automatically. Call reception, then have the supervisor record a temporary approval before retrying.</div>
       </section>
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
-        <div className="flex items-center gap-3"><div className="rounded-xl bg-emerald-50 p-3 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"><UserRoundPlus size={23}/></div><div><h3 className="font-semibold text-lg">Visitor check-in</h3><p className="text-xs text-slate-500">Record people arriving at the entrance</p></div></div>
+        <div className="flex items-center gap-3"><div className="rounded-xl bg-emerald-50 p-3 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"><UserRoundPlus size={23}/></div><div><h3 className="font-semibold text-lg">Visitor check-in</h3><p className="text-xs text-slate-500">Record visitors after reception confirms the visit</p></div></div>
         <form onSubmit={checkInVisitor} className="space-y-3">
           <label className="block text-sm text-slate-600 dark:text-slate-300">Visitor full name *<input required value={visitorName} onChange={e=>setVisitorName(e.target.value)} className={inputClass+' mt-1'}/></label>
           <label className="block text-sm text-slate-600 dark:text-slate-300">Company / organisation *<input required value={visitorCompany} onChange={e=>setVisitorCompany(e.target.value)} className={inputClass+' mt-1'}/></label>
           <label className="block text-sm text-slate-600 dark:text-slate-300">Person being visited *<input required value={visitorHost} onChange={e=>setVisitorHost(e.target.value)} className={inputClass+' mt-1'}/></label>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="block text-sm text-slate-600 dark:text-slate-300">Purpose<select value={visitorPurpose} onChange={e=>setVisitorPurpose(e.target.value as VisitorPurpose)} className={inputClass+' mt-1'}><option value="client_guest">Guest</option><option value="delivery">Delivery</option><option value="contractor">Contractor</option><option value="inspection">Inspection</option><option value="maintenance">Maintenance</option><option value="other">Other</option></select></label><label className="block text-sm text-slate-600 dark:text-slate-300">Vehicle plate<input value={visitorPlate} onChange={e=>setVisitorPlate(e.target.value.toUpperCase())} className={inputClass+' mt-1'}/></label></div>
+          <label className="block text-sm text-slate-600 dark:text-slate-300">Receptionist who confirmed the visit *<input required value={receptionContactName} onChange={e=>setReceptionContactName(e.target.value)} className={inputClass+' mt-1'} placeholder="Name confirmed by phone"/></label>\n          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="block text-sm text-slate-600 dark:text-slate-300">Purpose<select value={visitorPurpose} onChange={e=>setVisitorPurpose(e.target.value as VisitorPurpose)} className={inputClass+' mt-1'}><option value="client_guest">Guest</option><option value="delivery">Delivery</option><option value="contractor">Contractor</option><option value="inspection">Inspection</option><option value="maintenance">Maintenance</option><option value="other">Other</option></select></label><label className="block text-sm text-slate-600 dark:text-slate-300">Vehicle plate<input value={visitorPlate} onChange={e=>setVisitorPlate(e.target.value.toUpperCase())} className={inputClass+' mt-1'}/></label></div>
           <label className="block text-sm text-slate-600 dark:text-slate-300">Notes<input value={visitorNotes} onChange={e=>setVisitorNotes(e.target.value)} className={inputClass+' mt-1'}/></label>
           <button className={actionClass+' w-full'}><UserRoundPlus size={17}/> Check in visitor</button>
         </form>
