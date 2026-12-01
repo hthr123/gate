@@ -1,0 +1,103 @@
+import { and, desc, eq } from 'drizzle-orm';
+import { db } from './index.ts';
+import { registeredVehicles, vehicleMovements } from './schema.ts';
+
+function cleanPlate(value: string) {
+  return value.trim().toUpperCase().replace(/[\\s-]+/g, '');
+}
+
+export async function listRegisteredVehicles(ownerUid: string, siteId: string, search = '') {
+  const rows = await db.select().from(registeredVehicles).where(and(
+    eq(registeredVehicles.ownerUid, ownerUid),
+    eq(registeredVehicles.siteId, siteId),
+  )).orderBy(desc(registeredVehicles.updatedAt)).limit(500);
+  const needle = cleanPlate(search);
+  return needle ? rows.filter((row) =>
+    row.plateNormalized.includes(needle) ||
+    row.registeredOwner.toLowerCase().includes(search.trim().toLowerCase()) ||
+    (row.organisation ?? '').toLowerCase().includes(search.trim().toLowerCase())
+  ) : rows;
+}
+
+export async function registerVehicle(ownerUid: string, actorUid: string, siteId: string, input: {
+  plateNumber: string; make: string; model: string; colour: string; registeredOwner: string;
+  organisation?: string; authorisedDrivers?: string[]; photographUrl?: string;
+  validFrom?: string | null; validUntil?: string | null; notes?: string;
+}) {
+  const plateNumber = input.plateNumber.trim().toUpperCase();
+  const plateNormalized = cleanPlate(plateNumber);
+  const required = [plateNumber, input.make, input.model, input.colour, input.registeredOwner];
+  if (!ownerUid || !actorUid || !siteId || required.some((v) => typeof v !== 'string' || !v.trim() || v.length > 160) ||
+      plateNormalized.length > 24 ||
+      (input.organisation && input.organisation.length > 160) ||
+      (input.notes && input.notes.length > 2000) ||
+      (input.photographUrl && (!/^https:\\/\\//i.test(input.photographUrl) || input.photographUrl.length > 2048)) ||
+      (input.authorisedDrivers && (!Array.isArray(input.authorisedDrivers) || input.authorisedDrivers.length > 30 || input.authorisedDrivers.some((v) => typeof v !== 'string' || !v.trim() || v.length > 160)))) {
+    throw new Error('Invalid vehicle registration details.');
+  }
+  const validFrom = input.validFrom ? new Date(input.validFrom) : null;
+  const validUntil = input.validUntil ? new Date(input.validUntil) : null;
+  if ((validFrom && Number.isNaN(validFrom.getTime())) || (validUntil && Number.isNaN(validUntil.getTime())) ||
+      (validFrom && validUntil && validUntil <= validFrom)) throw new Error('Invalid vehicle validity period.');
+
+  const [vehicle] = await db.insert(registeredVehicles).values({
+    ownerUid, siteId, plateNumber, plateNormalized, make: input.make.trim(), model: input.model.trim(),
+    colour: input.colour.trim(), registeredOwner: input.registeredOwner.trim(),
+    organisation: input.organisation?.trim() || null,
+    authorisedDrivers: (input.authorisedDrivers ?? []).map((v) => v.trim()),
+    photographUrl: input.photographUrl || null, status: 'active',
+    validFrom, validUntil, notes: input.notes?.trim() || null,
+    createdByUid: actorUid, updatedByUid: actorUid,
+  }).returning();
+  return vehicle;
+}
+
+export async function setRegisteredVehicleStatus(ownerUid: string, actorUid: string, siteId: string, vehicleId: number, status: 'active' | 'suspended' | 'expired') {
+  const [vehicle] = await db.update(registeredVehicles).set({
+    status, updatedByUid: actorUid, updatedAt: new Date(),
+  }).where(and(
+    eq(registeredVehicles.id, vehicleId), eq(registeredVehicles.ownerUid, ownerUid),
+    eq(registeredVehicles.siteId, siteId),
+  )).returning();
+  if (!vehicle) throw new Error('Vehicle not found at this site.');
+  return vehicle;
+}
+
+export async function recordVehicleMovement(ownerUid: string, actorUid: string, siteId: string, input: {
+  plateNumber: string; direction: 'entry' | 'exit'; driverName: string;
+  visitorName?: string; hostPerson?: string; purpose?: string; notes?: string;
+}) {
+  const plateNormalized = cleanPlate(input.plateNumber);
+  if (!ownerUid || !actorUid || !siteId || !plateNormalized || plateNormalized.length > 24 ||
+      !['entry', 'exit'].includes(input.direction) ||
+      typeof input.driverName !== 'string' || !input.driverName.trim() || input.driverName.length > 160 ||
+      (input.visitorName && input.visitorName.length > 160) ||
+      (input.hostPerson && input.hostPerson.length > 160) ||
+      (input.purpose && input.purpose.length > 300) ||
+      (input.notes && input.notes.length > 1000)) throw new Error('Invalid vehicle movement details.');
+
+  const [vehicle] = await db.select().from(registeredVehicles).where(and(
+    eq(registeredVehicles.ownerUid, ownerUid), eq(registeredVehicles.siteId, siteId),
+    eq(registeredVehicles.plateNormalized, plateNormalized),
+  )).limit(1);
+  const now = new Date();
+  const currentlyValid = !!vehicle && vehicle.status === 'active' &&
+    (!vehicle.validFrom || vehicle.validFrom <= now) &&
+    (!vehicle.validUntil || vehicle.validUntil >= now);
+  const decision = currentlyValid ? 'registered' : 'denied';
+  const [movement] = await db.insert(vehicleMovements).values({
+    ownerUid, actorUid, siteId, vehicleId: vehicle?.id ?? null,
+    plateNumber: input.plateNumber.trim().toUpperCase(), direction: input.direction,
+    decision, driverName: input.driverName.trim(),
+    visitorName: input.visitorName?.trim() || null, hostPerson: input.hostPerson?.trim() || null,
+    purpose: input.purpose?.trim() || null, occurredAt: now,
+    notes: input.notes?.trim() || null,
+  }).returning();
+  return { movement, vehicle: vehicle ?? null, authorised: currentlyValid };
+}
+
+export async function listVehicleMovements(ownerUid: string, siteId: string) {
+  return db.select().from(vehicleMovements).where(and(
+    eq(vehicleMovements.ownerUid, ownerUid), eq(vehicleMovements.siteId, siteId),
+  )).orderBy(desc(vehicleMovements.occurredAt)).limit(300);
+}
