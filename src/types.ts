@@ -247,6 +247,8 @@ export interface VisitorRecord {
   vehiclePlate?: string;
   badgeNumber: string;
   hostPerson: string;
+  receptionContactName?: string;
+  receptionConfirmedAt?: string;
   checkedInAt: string;
   checkedOutAt?: string;
   status: VisitorStatus;
