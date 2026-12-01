@@ -106,6 +106,7 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
 }
 
 export async function listVehicleMovements(ownerUid: string, siteId: string) {
+  await assertOwnedSite(ownerUid, siteId);
   return db.select().from(vehicleMovements).where(and(
     eq(vehicleMovements.ownerUid, ownerUid), eq(vehicleMovements.siteId, siteId),
   )).orderBy(desc(vehicleMovements.occurredAt)).limit(300);
