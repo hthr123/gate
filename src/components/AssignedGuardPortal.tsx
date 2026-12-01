@@ -1,0 +1,125 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
+import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
+import type { Checkpoint, CheckpointScanSubmission, Incident, IncidentSeverity, SiteConfig } from '../types';
+
+export interface AssignedGuardSite {
+  companyId: number;
+  sitePk: number;
+  siteId: string;
+  name: string;
+  address: string;
+  timezoneLabel: string;
+  role: 'guard' | 'site_supervisor';
+}
+interface Props {
+  assignedSite: AssignedGuardSite;
+  authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  onSignOut?: () => void;
+}
+type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[] };
+const makeId = () => 'INC-' + Date.now().toString(36).toUpperCase();
+
+export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Props) {
+  const base = '/api/ops/organisations/' + assignedSite.companyId + '/sites/' + assignedSite.sitePk;
+  const [site, setSite] = useState<SiteConfig | null>(null);
+  const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [incidentTitle, setIncidentTitle] = useState('');
+  const [incidentZone, setIncidentZone] = useState('');
+  const [severity, setSeverity] = useState<IncidentSeverity>('MEDIUM');
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  const refresh = useCallback(async () => {
+    const response = await authedFetch(base + '/workspace');
+    const data = await response.json() as { workspace?: Workspace; error?: string };
+    if (!response.ok || !data.workspace) throw new Error(data.error || 'Unable to load assigned site.');
+    const workspace = data.workspace;
+    const resolvedSite = workspace.sites?.[assignedSite.siteId];
+    if (!resolvedSite) throw new Error('The assigned site configuration is unavailable.');
+    setSite(resolvedSite);
+    setCheckpoints(workspace.checkpoints ?? []);
+    setIncidents(workspace.incidents ?? []);
+  }, [authedFetch, base, assignedSite.siteId]);
+
+  useEffect(() => {
+    let active = true;
+    void refresh().catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Unable to load patrol workspace.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [refresh]);
+
+  const handleScan = useCallback(async (submission: CheckpointScanSubmission) => {
+    const response = await authedFetch(base + '/checkpoints/' + encodeURIComponent(submission.checkpointId) + '/scan', {
+      method: 'POST',
+      body: JSON.stringify({ credential: submission.credential, method: submission.method }),
+    });
+    const data = await response.json() as { error?: string };
+    if (!response.ok) throw new Error(data.error || 'Checkpoint scan rejected.');
+    await refresh();
+    setNotice('Checkpoint scan verified and recorded.');
+    setScannerOpen(false);
+  }, [authedFetch, base, refresh]);
+
+  const submitIncident = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!incidentTitle.trim() || !description.trim()) return;
+    setSaving(true); setError(''); setNotice('');
+    const incident: Incident = {
+      id: makeId(), siteId: assignedSite.siteId, title: incidentTitle.trim(),
+      zone: incidentZone.trim() || 'Unspecified', x: 0, y: 0, severity,
+      status: 'OPEN', reportedAt: new Date().toISOString(), assignedGuardId: '',
+      assignedGuardName: 'Reporting officer', description: description.trim(),
+    };
+    try {
+      const response = await authedFetch(base + '/incidents', { method: 'POST', body: JSON.stringify({ incident }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Incident report was not accepted.');
+      setIncidentTitle(''); setIncidentZone(''); setSeverity('MEDIUM'); setDescription('');
+      await refresh();
+      setNotice('Incident submitted to site operations.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to submit incident.'); }
+    finally { setSaving(false); }
+  };
+
+  const sortedIncidents = useMemo(() => [...incidents].sort((a,b) => String(b.reportedAt).localeCompare(String(a.reportedAt))).slice(0,8), [incidents]);
+  if (loading) return <div className="min-h-screen p-8 text-sm text-slate-500">Loading assigned Guard workspace…</div>;
+  return <main className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
+    <header className="mx-auto mb-6 flex max-w-3xl items-center justify-between gap-3">
+      <div><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Watchpost · Guard</p><h1 className="text-2xl font-bold text-slate-900 dark:text-white">{assignedSite.name}</h1><p className="text-sm text-slate-500">{assignedSite.address}</p></div>
+      <button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button>
+    </header>
+    <div className="mx-auto max-w-3xl space-y-5">
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-4 flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-blue-600"/><h2 className="font-semibold">Patrol checkpoint</h2></div>
+        <p className="mb-4 text-sm text-slate-500">Scan the provisioned NFC tag or QR label. Incident reporting is separate and does not depend on a checkpoint scan.</p>
+        <div className="mb-4 text-sm text-slate-600 dark:text-slate-300">{checkpoints.length} configured checkpoint{checkpoints.length === 1 ? '' : 's'} at this site</div>
+        <button type="button" disabled={!checkpoints.length} onClick={() => setScannerOpen(true)} className="w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white disabled:opacity-40">Scan checkpoint</button>
+      </section>
+      <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-4 flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-600"/><h2 className="font-semibold">Report an incident</h2></div>
+        <form onSubmit={submitIncident} className="space-y-3">
+          <input required maxLength={240} value={incidentTitle} onChange={e=>setIncidentTitle(e.target.value)} placeholder="Incident title" className="w-full rounded-lg border bg-transparent px-3 py-3 text-sm"/>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <input maxLength={160} value={incidentZone} onChange={e=>setIncidentZone(e.target.value)} placeholder="Location / zone" className="w-full rounded-lg border bg-transparent px-3 py-3 text-sm"/>
+            <select value={severity} onChange={e=>setSeverity(e.target.value as IncidentSeverity)} className="w-full rounded-lg border bg-transparent px-3 py-3 text-sm"><option value="LOW">Low severity</option><option value="MEDIUM">Medium severity</option><option value="HIGH">High severity</option><option value="CRITICAL">Critical severity</option></select>
+          </div>
+          <textarea required maxLength={12000} rows={4} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Describe what happened, who or what is affected, and action already taken…" className="w-full rounded-lg border bg-transparent px-3 py-3 text-sm"/>
+          <button disabled={saving || !incidentTitle.trim() || !description.trim()} className="w-full rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{saving ? 'Submitting…' : 'Submit incident report'}</button>
+        </form>
+      </section>
+      <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-3 flex items-center gap-2"><ClipboardList className="h-5 w-5 text-slate-500"/><h2 className="font-semibold">Recent site incidents</h2></div>
+        {sortedIncidents.length ? <ul className="divide-y dark:divide-slate-800">{sortedIncidents.map(item=><li key={item.id} className="py-3"><div className="flex justify-between gap-3"><strong className="text-sm">{item.title}</strong><span className="text-xs text-slate-500">{item.status}</span></div><p className="mt-1 text-xs text-slate-500">{item.zone} · {item.severity} · {item.reportedAt}</p></li>)}</ul> : <p className="text-sm text-slate-500">No incident reports are available.</p>}
+      </section>
+    </div>
+    {scannerOpen && site && <SecureCheckpointScannerModal site={site} checkpoints={checkpoints} guards={[]} onScanComplete={handleScan} onClose={()=>setScannerOpen(false)}/>}
+  </main>;
+}
