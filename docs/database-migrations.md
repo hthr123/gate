@@ -15,3 +15,11 @@ This migration preserves all existing owner_uid data. Existing sites remain unas
 The migration creates companies, clients, company/client memberships and site assignments. Company creation and client management service functions are in `src/db/organisations.ts`; they use the authenticated Firebase UID supplied by server code, not a user ID from the request body.
 
 This phase does not switch existing operational queries to company-wide access. Do not expose these service functions through public routes until route-level authentication, input validation, authorisation, audit logging and tenant-scoped site validation are in place.
+
+## Armory persistence migration
+
+The armory inventory and handover tables are introduced separately in `drizzle/0002_armory_persistence.sql`. Keep migration files immutable after they have been shared or applied; future schema changes must use a new numbered migration.
+
+The visitor and pass-down tables already existed in the application schema. This release adds owner-scoped hydration and write operations for those tables without changing their existing structure. Armory persistence adds two new tables and owner-scoped indexes; it does not import demo weapons into authenticated accounts.
+
+When preparing a development database, review both numbered migrations and apply them in journal order. Do not run migrations against production until a backed-up development database has been migrated and verified.
