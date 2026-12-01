@@ -1437,3 +1437,31 @@ export async function insertArmoryHandoverRecord(uid: string, handover: ArmoryHa
     throw new Error('Failed to save armory handover record.', { cause: error });
   }
 }
+
+
+/** Append a bounded guard activity entry to the resolved owner/site pair. */
+export async function appendAssignedActivity(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  input: { type: 'CHECKIN' | 'DISPATCH' | 'ALERT'; message: string }
+): Promise<void> {
+  if (!ownerUid || !actorUid || !siteId ||
+      !['CHECKIN', 'DISPATCH', 'ALERT'].includes(input.type) ||
+      typeof input.message !== 'string' || !input.message.trim() ||
+      input.message.trim().length > 1000) {
+    throw new Error('Invalid activity entry.');
+  }
+  const timestamp = new Date().toISOString();
+  await db.insert(activityLogs).values({
+    ownerUid,
+    actorUid,
+    logId: randomUUID(),
+    siteId,
+    timestamp,
+    guardName: actorUid,
+    callsign: actorUid.slice(0, 12),
+    type: input.type,
+    message: input.message.trim(),
+  });
+}
