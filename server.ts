@@ -1344,7 +1344,8 @@ async function startServer() {
           typeof visitor.company !== 'string' ||
           typeof visitor.purpose !== 'string' ||
           typeof visitor.badgeNumber !== 'string' ||
-          typeof visitor.hostPerson !== 'string') {
+          typeof visitor.hostPerson !== 'string' ||
+          typeof visitor.receptionContactName !== 'string' || !visitor.receptionContactName.trim()) {
         res.status(400).json({ error: 'Invalid visitor check-in details.' });
         return;
       }
