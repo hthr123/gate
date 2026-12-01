@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from './index.ts';
+import { isSiteRole } from './site-access-policy.ts';
 import {
   clients,
   companies,
@@ -448,7 +449,7 @@ export async function assignUserToCompanySite(
   if (
     !Number.isSafeInteger(companyId) || companyId <= 0 ||
     !siteId.trim() || siteId.length > 160 || !targetUid ||
-    !['site_supervisor', 'guard'].includes(role)
+    !isSiteRole(role)
   ) throw new Error('Invalid site assignment details.');
 
   return db.transaction(async (tx) => {
