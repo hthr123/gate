@@ -29,6 +29,8 @@ import {
   loadWorkspaceForAssignedSite,
   recordAssignedCheckpointScan,
   createAssignedIncidentRecord,
+  checkInAssignedVisitor,
+  checkOutAssignedVisitor,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
   upsertCheckpointRecord,
@@ -774,6 +776,79 @@ async function startServer() {
     } catch (error) {
       console.error('PATCH /api/ops/shifts error:', error);
       res.status(500).json({ error: 'Unable to update shift.' });
+    }
+  });
+
+
+  // Assigned guards and supervisors can check visitors in at their exact site.
+  // The site, visitor ID, status and timestamps are all server-controlled.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/visitors/check-in', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const visitor = req.body?.visitor;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !visitor || typeof visitor !== 'object' ||
+          typeof visitor.visitorName !== 'string' ||
+          typeof visitor.company !== 'string' ||
+          typeof visitor.purpose !== 'string' ||
+          typeof visitor.badgeNumber !== 'string' ||
+          typeof visitor.hostPerson !== 'string') {
+        res.status(400).json({ error: 'Invalid visitor check-in details.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'visitor_check_in'
+      );
+      const created = await checkInAssignedVisitor(
+        context.ownerUid, req.user!.uid, context.siteId, visitor
+      );
+      res.status(201).json({ ok: true, visitor: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to check visitors in at this site.' });
+        return;
+      }
+      console.error('POST assigned visitor check-in error:', error);
+      res.status(400).json({ error: 'Unable to check visitor in.' });
+    }
+  });
+
+  // A visitor can be checked out only once, and only from this assigned site.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/visitors/:visitorId/check-out', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const visitorId = String(req.params.visitorId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !visitorId.trim() || visitorId.length > 160) {
+        res.status(400).json({ error: 'Invalid visitor or site identifier.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'visitor_check_out'
+      );
+      await checkOutAssignedVisitor(
+        context.ownerUid, req.user!.uid, context.siteId, visitorId
+      );
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to check visitors out at this site.' });
+        return;
+      }
+      if (message.includes('Visitor not found')) {
+        res.status(404).json({ error: 'Visitor not found or already checked out at this site.' });
+        return;
+      }
+      console.error('POST assigned visitor check-out error:', error);
+      res.status(400).json({ error: 'Unable to check visitor out.' });
     }
   });
 
