@@ -4,6 +4,7 @@ import {
   clients,
   companies,
   companyMemberships,
+  companyCurrencies,
   sites,
 } from './schema.ts';
 
@@ -14,6 +15,7 @@ export interface CreateCompanyInput {
   legalName?: string | null;
   registrationNumber?: string | null;
   defaultCurrency?: string;
+  supportedCurrencies?: string[];
 }
 
 export interface CreateClientInput {
@@ -30,8 +32,19 @@ export interface CreateClientInput {
 export async function createCompanyForUser(userUid: string, input: CreateCompanyInput) {
   const name = input.name.trim();
   const currency = (input.defaultCurrency || 'USD').trim().toUpperCase();
-  if (!userUid || !name || name.length > 160 || !/^[A-Z]{3}$/.test(currency)) {
-    throw new Error('Invalid company details.');
+  const supportedCurrencies = [...new Set(
+    (input.supportedCurrencies?.length ? input.supportedCurrencies : [currency])
+      .map((code) => code.trim().toUpperCase())
+  )];
+  if (
+    !userUid || !name || name.length > 160 ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    supportedCurrencies.length === 0 ||
+    supportedCurrencies.length > 20 ||
+    supportedCurrencies.some((code) => !/^[A-Z]{3}$/.test(code)) ||
+    !supportedCurrencies.includes(currency)
+  ) {
+    throw new Error('Invalid company details or currency configuration.');
   }
 
   return db.transaction(async (tx) => {
@@ -51,6 +64,13 @@ export async function createCompanyForUser(userUid: string, input: CreateCompany
       role: 'company_owner',
       status: 'active',
     });
+
+    await tx.insert(companyCurrencies).values(supportedCurrencies.map((currencyCode) => ({
+      companyId: company.id,
+      currencyCode,
+      isEnabled: true,
+      isDefault: currencyCode === currency,
+    })));
 
     return company;
   });
@@ -212,5 +232,97 @@ export async function assignOwnedSiteToClient(
       throw new Error('Site not found or not owned by the requesting user.');
     }
     return site;
+  });
+}
+
+
+/** Lists currencies only for users with an active membership in the company. */
+export async function listCurrenciesForCompany(userUid: string, companyId: number) {
+  const [membership] = await db
+    .select({ id: companyMemberships.id })
+    .from(companyMemberships)
+    .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+    .where(and(
+      eq(companies.status, 'active'),
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.userUid, userUid),
+      eq(companyMemberships.status, 'active'),
+    ))
+    .limit(1);
+  if (!membership) throw new Error('You do not have access to this company.');
+
+  return db.select({
+    currencyCode: companyCurrencies.currencyCode,
+    isEnabled: companyCurrencies.isEnabled,
+    isDefault: companyCurrencies.isDefault,
+  }).from(companyCurrencies).where(eq(companyCurrencies.companyId, companyId));
+}
+
+/** Replaces the enabled currency set; only company administrators may change it. */
+export async function updateCompanyCurrencies(
+  userUid: string,
+  companyId: number,
+  currencyCodes: string[],
+  defaultCurrency: string,
+) {
+  const currencies = [...new Set(currencyCodes.map((code) => code.trim().toUpperCase()))];
+  const defaultCode = defaultCurrency.trim().toUpperCase();
+  if (
+    !Number.isSafeInteger(companyId) || companyId <= 0 ||
+    currencies.length === 0 || currencies.length > 20 ||
+    currencies.some((code) => !/^[A-Z]{3}$/.test(code)) ||
+    !/^[A-Z]{3}$/.test(defaultCode) || !currencies.includes(defaultCode)
+  ) throw new Error('Invalid currency configuration.');
+
+  return db.transaction(async (tx) => {
+    const [membership] = await tx
+      .select({ id: companyMemberships.id })
+      .from(companyMemberships)
+      .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+      .where(and(
+        eq(companies.status, 'active'),
+        eq(companyMemberships.companyId, companyId),
+        eq(companyMemberships.userUid, userUid),
+        eq(companyMemberships.status, 'active'),
+        inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+      ))
+      .limit(1);
+    if (!membership) throw new Error('You do not have permission to manage company currencies.');
+
+    await tx.update(companyCurrencies)
+      .set({ isEnabled: false, isDefault: false, updatedAt: new Date() })
+      .where(eq(companyCurrencies.companyId, companyId));
+
+    await tx.insert(companyCurrencies).values(currencies.map((currencyCode) => ({
+      companyId,
+      currencyCode,
+      isEnabled: true,
+      isDefault: currencyCode === defaultCode,
+      updatedAt: new Date(),
+    }))).onConflictDoUpdate({
+      target: [companyCurrencies.companyId, companyCurrencies.currencyCode],
+      set: {
+        isEnabled: true,
+        isDefault: false,
+        updatedAt: new Date(),
+      },
+    });
+
+    await tx.update(companies)
+      .set({ defaultCurrency: defaultCode, updatedAt: new Date() })
+      .where(eq(companies.id, companyId));
+
+    await tx.update(companyCurrencies)
+      .set({ isDefault: true, updatedAt: new Date() })
+      .where(and(
+        eq(companyCurrencies.companyId, companyId),
+        eq(companyCurrencies.currencyCode, defaultCode),
+      ));
+
+    return tx.select({
+      currencyCode: companyCurrencies.currencyCode,
+      isEnabled: companyCurrencies.isEnabled,
+      isDefault: companyCurrencies.isDefault,
+    }).from(companyCurrencies).where(eq(companyCurrencies.companyId, companyId));
   });
 }
