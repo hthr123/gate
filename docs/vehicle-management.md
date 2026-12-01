@@ -8,6 +8,8 @@ Authenticated workspace owners can administer vehicles in their own sites. Assig
 
 ## Gate workflow
 
+The tablet-oriented **Entrance Gatehouse** screen combines vehicle plate lookup and movement logging with visitor registration and check-out. The visitor form requires the name of the receptionist who confirmed the visit and records the confirmation timestamp on the visitor record. Visitor records display the receptionist name in the visitor log and CSV export.
+
 - Search the number plate on arrival.
 - If the vehicle is active and within its validity dates, record the driver and purpose.
 - If it is unknown, suspended or expired, do not automatically admit it.
@@ -43,6 +45,7 @@ All assigned-site routes require Firebase authentication and resolve the caller'
 
 ## Deliberate limitations
 
+- Visitor check-in now stores the receptionist name and confirmation timestamp. A separate receptionist login and digital approval inbox are not yet implemented.
 - Photograph storage is represented by an optional HTTPS URL; secure object-storage upload and direct camera capture are not yet implemented.
 - Temporary approval is currently recorded by an authenticated owner or site supervisor after a telephone confirmation. The receptionist's name, approving user, method, expiry and one-entry limit are retained. A separate receptionist login and digital approval inbox are not yet implemented.
 - The public demo preview is read-only for vehicle operations because no operational database is connected.
