@@ -19,6 +19,6 @@ Shared operational access must remain disabled until the complete read/write rou
 ## Rollout status
 
 - Assignment persistence and company-admin API authorization: implemented on the feature branch.
-- Assignment management UI: not yet implemented.
+- Assignment management UI: implemented in the Organisation screen for company administrators.
 - Shared operational access: not implemented.
 - Database migration: existing `site_assignments` table is part of the earlier additive organisation migration; migration execution remains a separate deployment step.
