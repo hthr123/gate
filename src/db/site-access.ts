@@ -16,8 +16,9 @@ export interface AssignedSiteContext {
  * Resolves an authenticated user's active assignment to one exact site and
  * checks the requested action against the least-privilege role matrix.
  *
- * This resolver is groundwork only. Operational routes remain owner-scoped
- * until every route uses it consistently and cross-tenant integration tests pass.
+ * The resolver currently protects the assigned-site workspace read endpoint.
+ * Additional operational read/write routes must use it before those capabilities
+ * are enabled for assigned users.
  */
 export async function resolveAssignedSiteContext(
   actorUid: string,
