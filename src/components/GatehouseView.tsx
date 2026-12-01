@@ -42,7 +42,7 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
   const lookupVehicle = async () => {
     setBusy(true); setError(''); setMessage(''); setVehicle(null); setVehicleChecked(false);
     try {
-      const response = await authedFetch(vehicleLookupUrl ?? ('/api/ops/vehicles/' + encodeURIComponent(site.id)) + '?search=' + encodeURIComponent(plate));
+      const response = await authedFetch((vehicleLookupUrl ?? ('/api/ops/vehicles/' + encodeURIComponent(site.id))) + '?search=' + encodeURIComponent(plate));
       const data = await response.json() as { vehicles?: GateVehicle[] };
       const normal = plate.trim().toUpperCase().replace(/[\s-]+/g, '');
       const match = (data.vehicles ?? []).find(v => v.plateNumber.trim().toUpperCase().replace(/[\s-]+/g, '') === normal);
