@@ -32,6 +32,7 @@ interface SiteMapProps {
   onSelectIncident: (incidentId: string) => void;
   onTriggerSampleOverdue: () => void;
   onTriggerSampleBreach: () => void;
+  showDemoControls?: boolean;
 }
 
 export function SiteMap({
@@ -47,6 +48,7 @@ export function SiteMap({
   onSelectIncident,
   onTriggerSampleOverdue,
   onTriggerSampleBreach,
+  showDemoControls = true,
 }: SiteMapProps) {
   const [showRoutes, setShowRoutes] = useState(true);
   const [showCheckpoints, setShowCheckpoints] = useState(true);
@@ -124,23 +126,25 @@ export function SiteMap({
             <span>Checkpoints</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onTriggerSampleOverdue}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-          >
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-            <span>Test Overdue</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onTriggerSampleBreach}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/60 transition-colors whitespace-nowrap"
-          >
-            <BellRing className="h-3.5 w-3.5" />
-            <span>Trigger Sensor Push</span>
-          </button>
+          {showDemoControls && (
+            <button
+              type="button"
+              onClick={onTriggerSampleOverdue}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              <span>Test Overdue</span>
+            </button>
+  
+            <button
+              type="button"
+              onClick={onTriggerSampleBreach}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/60 transition-colors whitespace-nowrap"
+            >
+              <BellRing className="h-3.5 w-3.5" />
+              <span>Trigger Sensor Push</span>
+            </button>
+          )}
         </div>
       </div>
 
