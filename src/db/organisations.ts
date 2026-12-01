@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from './index.ts';
 import { isSiteRole } from './site-access-policy.ts';
+import { canManageCompanyRole, canRevokeCompanyMembership, type CompanyRole } from './company-membership-policy.ts';
 import {
   clients,
   companies,
@@ -573,22 +574,6 @@ export async function revokeCompanySiteAssignment(
 }
 
 
-const COMPANY_ROLES = [
-  'company_owner', 'system_admin', 'operations_manager',
-  'area_manager', 'hr_officer', 'finance_officer',
-] as const;
-type CompanyRoleValue = typeof COMPANY_ROLES[number];
-
-function isCompanyRole(value: unknown): value is CompanyRoleValue {
-  return typeof value === 'string' && (COMPANY_ROLES as readonly string[]).includes(value);
-}
-
-function canManageCompanyRole(actorRole: string, targetRole: CompanyRoleValue) {
-  if (actorRole === 'company_owner') return targetRole !== 'company_owner';
-  if (actorRole === 'system_admin') return ['operations_manager', 'area_manager', 'hr_officer', 'finance_officer'].includes(targetRole);
-  if (actorRole === 'operations_manager') return ['area_manager', 'hr_officer', 'finance_officer'].includes(targetRole);
-  return false;
-}
 
 async function requireCompanyAdmin(tx: any, actorUid: string, companyId: number) {
   const [membership] = await tx.select({ id: companyMemberships.id, role: companyMemberships.role })
@@ -626,9 +611,9 @@ export async function listCompanyMembers(actorUid: string, companyId: number) {
 
 /** Assigns or reactivates an existing verified Watchpost account with role hierarchy enforcement. */
 export async function assignUserToCompany(
-  actorUid: string, companyId: number, targetUid: string, targetRole: CompanyRoleValue
+  actorUid: string, companyId: number, targetUid: string, targetRole: CompanyRole
 ) {
-  if (!Number.isSafeInteger(companyId) || companyId <= 0 || !targetUid || !isCompanyRole(targetRole)) {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0 || !targetUid || !targetRole) {
     throw new Error('Invalid company membership details.');
   }
   return db.transaction(async (tx) => {
@@ -666,21 +651,23 @@ export async function revokeCompanyMembership(actorUid: string, companyId: numbe
       eq(companyMemberships.id, membershipId), eq(companyMemberships.companyId, companyId),
     )).limit(1);
     if (!target || target.status !== 'active') throw new Error('Company membership not found or already revoked.');
-    if (target.role === 'company_owner') throw new Error('The company owner membership cannot be revoked.');
-    if (target.userUid === actorUid) throw new Error('You cannot revoke your own company membership.');
+    let activeAdminCount = 0;
     if (COMPANY_ADMIN_ROLES.includes(target.role as typeof COMPANY_ADMIN_ROLES[number])) {
       const activeAdmins = await tx.select({ id: companyMemberships.id }).from(companyMemberships).where(and(
         eq(companyMemberships.companyId, companyId),
         eq(companyMemberships.status, 'active'),
         inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
       ));
-      if (activeAdmins.length <= 1) throw new Error('The last active company administrator cannot be revoked.');
+      activeAdminCount = activeAdmins.length;
+    }
+    if (!canRevokeCompanyMembership({ actorUid, targetUid: target.userUid, targetRole: target.role, activeAdminCount })) {
+      throw new Error('This membership cannot be revoked: owner, self-removal and last-administrator safeguards apply.');
     }
     await tx.update(companyMemberships).set({ status: 'revoked', updatedAt: new Date() })
       .where(eq(companyMemberships.id, membershipId));
     await tx.insert(companyMembershipEvents).values({
       companyId, membershipId, action: 'revoked', actorUid,
-      targetUid: target.userUid, role: target.role as CompanyRoleValue,
+      targetUid: target.userUid, role: target.role as CompanyRole,
     });
     return { id: membershipId };
   });
