@@ -25,6 +25,26 @@ export async function listRegisteredVehicles(ownerUid: string, siteId: string, s
   ) : rows;
 }
 
+/** Narrow lookup payload for gatehouse operators; excludes internal notes and photo URLs. */
+export async function listGatehouseVehicleMatches(ownerUid: string, siteId: string, search: string) {
+  const needle = cleanPlate(search);
+  if (needle.length < 2 || needle.length > 24) throw new Error('Enter at least two plate characters.');
+  const rows = await listRegisteredVehicles(ownerUid, siteId, search);
+  return rows.filter((row) => row.plateNormalized.includes(needle)).slice(0, 10).map((row) => ({
+    id: row.id,
+    plateNumber: row.plateNumber,
+    make: row.make,
+    model: row.model,
+    colour: row.colour,
+    registeredOwner: row.registeredOwner,
+    organisation: row.organisation,
+    authorisedDrivers: row.authorisedDrivers,
+    status: row.status,
+    validFrom: row.validFrom?.toISOString() ?? null,
+    validUntil: row.validUntil?.toISOString() ?? null,
+  }));
+}
+
 export async function registerVehicle(ownerUid: string, actorUid: string, siteId: string, input: {
   plateNumber: string; make: string; model: string; colour: string; registeredOwner: string;
   organisation?: string; authorisedDrivers?: string[]; photographUrl?: string;
