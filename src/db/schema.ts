@@ -361,6 +361,7 @@ export const activityLogs = pgTable(
     ownerUid: text('owner_uid')
       .notNull()
       .references(() => users.uid, { onDelete: 'cascade' }),
+    actorUid: text('actor_uid').references(() => users.uid, { onDelete: 'set null' }),
     logId: text('log_id').notNull(),
     siteId: text('site_id').notNull(),
     timestamp: text('timestamp').notNull(),
