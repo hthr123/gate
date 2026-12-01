@@ -2,6 +2,7 @@ import { and, eq, isNull, or } from 'drizzle-orm';
 import { db } from './index.ts';
 import { canPerformSiteAction, isSiteRole, type SiteOperationalAction } from './site-access-policy.ts';
 import { clients, companies, siteAssignments, sites } from './schema.ts';
+import type { SiteRole } from '../types/organisation.ts';
 
 export interface AssignedSiteContext {
   sitePk: number;
@@ -9,7 +10,7 @@ export interface AssignedSiteContext {
   ownerUid: string;
   companyId: number;
   clientId: number | null;
-  role: 'site_supervisor' | 'guard';
+  role: SiteRole;
 }
 
 /**
