@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { db } from './index.ts';
 import {
   activityLogs,
@@ -371,6 +372,108 @@ export async function loadWorkspaceForAssignedSite(
       ? onlySite(workspace.armoryHandovers ?? [])
       : [],
   };
+}
+
+
+/**
+ * Record a checkpoint scan from an assigned guard/supervisor. Only mutable scan
+ * fields are updated; checkpoint configuration is never accepted from the caller.
+ * The activity row stores the authenticated actor separately from the data owner.
+ */
+export async function recordAssignedCheckpointScan(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  checkpointId: string
+): Promise<void> {
+  if (!ownerUid || !actorUid || !siteId || !checkpointId || checkpointId.length > 160) {
+    throw new Error('Invalid checkpoint scan details.');
+  }
+  await db.transaction(async (tx) => {
+    const [checkpoint] = await tx.update(checkpoints)
+      .set({
+        lastScannedSecAgo: 0,
+        status: 'VERIFIED',
+        lastGuardName: actorUid,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(checkpoints.ownerUid, ownerUid),
+        eq(checkpoints.siteId, siteId),
+        eq(checkpoints.checkpointId, checkpointId),
+      ))
+      .returning({ checkpointId: checkpoints.checkpointId });
+    if (!checkpoint) throw new Error('Checkpoint not found at this assigned site.');
+
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId,
+      timestamp: new Date().toISOString(),
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'CHECKPOINT',
+      message: `Checkpoint ${checkpointId} scanned.`,
+    });
+  });
+}
+
+/**
+ * Create an incident for an assigned site without allowing an assigned user to
+ * overwrite an existing incident or set its status to resolved.
+ */
+export async function createAssignedIncidentRecord(
+  ownerUid: string,
+  actorUid: string,
+  incident: Incident
+): Promise<void> {
+  if (
+    !ownerUid || !actorUid || !incident.id?.trim() || incident.id.length > 160 ||
+    !incident.siteId?.trim() || incident.title?.trim().length === 0 ||
+    incident.title.length > 240 || incident.description.length > 12000 ||
+    !['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(incident.severity) ||
+    !Number.isFinite(incident.x) || !Number.isFinite(incident.y) ||
+    incident.photoEvidence && incident.photoEvidence.length > 8
+  ) throw new Error('Invalid incident details.');
+
+  await db.transaction(async (tx) => {
+    const [site] = await tx.select({ pk: sites.pk })
+      .from(sites)
+      .where(and(eq(sites.ownerUid, ownerUid), eq(sites.siteId, incident.siteId)))
+      .limit(1);
+    if (!site) throw new Error('Incident site not found or access denied.');
+
+    await tx.insert(incidents).values({
+      ownerUid,
+      incidentId: incident.id,
+      siteId: incident.siteId,
+      title: incident.title.trim(),
+      zone: incident.zone,
+      x: incident.x,
+      y: incident.y,
+      severity: incident.severity,
+      status: 'OPEN',
+      reportedAt: incident.reportedAt || new Date().toISOString(),
+      assignedGuardId: incident.assignedGuardId || '',
+      assignedGuardName: incident.assignedGuardName || actorUid,
+      description: incident.description,
+      resolutionNote: null,
+      photoEvidence: incident.photoEvidence ?? null,
+    });
+
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId: incident.siteId,
+      timestamp: new Date().toISOString(),
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'INCIDENT',
+      message: `Incident reported: ${incident.title.trim()}.`,
+    });
+  });
 }
 
 export async function bootstrapWorkspaceForUser(
