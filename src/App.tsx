@@ -376,7 +376,7 @@ export default function App() {
         if (data.empty) {
           const assignedResponse = await authedFetch('/api/ops/assigned-sites');
           const assignedData = await assignedResponse.json() as { sites?: Array<AssignedGatehouseSite> };
-          const gatehouseAssignment = (assignedData.sites ?? []).find((site) => site.role === 'gatehouse_operator' || site.role === 'site_supervisor');
+          const gatehouseAssignment = (assignedData.sites ?? []).find((site) => site.role === 'gatehouse_operator');
           if (gatehouseAssignment) setAssignedGatehouseSite(gatehouseAssignment);
           // A newly authenticated account must start with an empty real workspace.
           // Demo seed data remains a local prototype experience and is never uploaded
