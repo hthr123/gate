@@ -212,7 +212,28 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">The account creating the company automatically becomes its owner.</p>
             <form onSubmit={submitCompany} className="mt-4 space-y-3">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Company name<input className={inputClass + ' mt-1'} value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={160} required placeholder="e.g. Watchpost Security Services" /></label>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Default currency<select className={inputClass + ' mt-1'} value={currency} onChange={(e) => setCurrency(e.target.value)}><option value="USD">USD — US Dollar</option><option value="ZWG">ZWG — Zimbabwe Gold (ZiG)</option><option value="ZAR">ZAR — South African Rand</option><option value="BWP">BWP — Botswana Pula</option><option value="GBP">GBP — Pound Sterling</option><option value="EUR">EUR — Euro</option></select></label>
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-medium text-slate-600 dark:text-slate-300">Currencies enabled for this company</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {CURRENCY_OPTIONS.map((option) => (
+                    <label key={option.code} className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                      <input type="checkbox" checked={supportedCurrencies.includes(option.code)} onChange={(event) => {
+                        const next = event.target.checked ? [...supportedCurrencies, option.code] : supportedCurrencies.filter((code) => code !== option.code);
+                        if (next.length) {
+                          setSupportedCurrencies(next);
+                          if (!next.includes(currency)) setCurrency(next[0]);
+                        }
+                      }} />
+                      {option.code} — {option.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Default currency
+                <select className={inputClass + ' mt-1'} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                  {CURRENCY_OPTIONS.filter((option) => supportedCurrencies.includes(option.code)).map((option) => <option key={option.code} value={option.code}>{option.code} — {option.label}</option>)}
+                </select>
+              </label>
               <button className={buttonClass} disabled={busy || !companyName.trim()}><Plus className="h-4 w-4" /> Create company</button>
             </form>
           </section>
@@ -247,6 +268,33 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
         </section>}
 
         {selectedCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        {selectedCompany && canAdministerCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">Company currencies</h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Enable the currencies your company accepts and choose the default for new financial records.</p>
+          <form onSubmit={saveCompanyCurrencies} className="mt-4 space-y-4">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {CURRENCY_OPTIONS.map((option) => (
+                <label key={option.code} className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-300">
+                  <input type="checkbox" checked={companyCurrencies.includes(option.code)} onChange={(event) => {
+                    const next = event.target.checked ? [...companyCurrencies, option.code] : companyCurrencies.filter((code) => code !== option.code);
+                    if (next.length) {
+                      setCompanyCurrencies(next);
+                      if (!next.includes(companyDefaultCurrency)) setCompanyDefaultCurrency(next[0]);
+                    }
+                  }} />
+                  <span><strong>{option.code}</strong><span className="ml-1 text-xs text-slate-500">{option.label}</span></span>
+                </label>
+              ))}
+            </div>
+            <label className="block max-w-xs text-xs font-medium text-slate-600 dark:text-slate-300">Default currency
+              <select className={inputClass + ' mt-1'} value={companyDefaultCurrency} onChange={(e) => setCompanyDefaultCurrency(e.target.value)}>
+                {CURRENCY_OPTIONS.filter((option) => companyCurrencies.includes(option.code)).map((option) => <option key={option.code} value={option.code}>{option.code} — {option.label}</option>)}
+              </select>
+            </label>
+            <button className={buttonClass} disabled={busy || companyCurrencies.length === 0}>Save currency settings</button>
+          </form>
+        </section>}
+
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">Assign a monitored site</h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Only sites owned by your signed-in account can currently be linked. Company-wide site access is not enabled by this action.</p>
           {!canAdministerCompany ? (
