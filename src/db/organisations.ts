@@ -5,6 +5,7 @@ import {
   clients,
   companies,
   companyMemberships,
+  companyMembershipEvents,
   companyCurrencies,
   sites,
   siteAssignments,
@@ -569,4 +570,132 @@ export async function revokeCompanySiteAssignment(
     });
     return revoked;
   });
+}
+
+
+const COMPANY_ROLES = [
+  'company_owner', 'system_admin', 'operations_manager',
+  'area_manager', 'hr_officer', 'finance_officer',
+] as const;
+type CompanyRoleValue = typeof COMPANY_ROLES[number];
+
+function isCompanyRole(value: unknown): value is CompanyRoleValue {
+  return typeof value === 'string' && (COMPANY_ROLES as readonly string[]).includes(value);
+}
+
+function canManageCompanyRole(actorRole: string, targetRole: CompanyRoleValue) {
+  if (actorRole === 'company_owner') return targetRole !== 'company_owner';
+  if (actorRole === 'system_admin') return ['operations_manager', 'area_manager', 'hr_officer', 'finance_officer'].includes(targetRole);
+  if (actorRole === 'operations_manager') return ['area_manager', 'hr_officer', 'finance_officer'].includes(targetRole);
+  return false;
+}
+
+async function requireCompanyAdmin(tx: any, actorUid: string, companyId: number) {
+  const [membership] = await tx.select({ id: companyMemberships.id, role: companyMemberships.role })
+    .from(companyMemberships)
+    .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+    .where(and(
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.userUid, actorUid),
+      eq(companyMemberships.status, 'active'),
+      eq(companies.status, 'active'),
+      inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+    )).limit(1);
+  if (!membership) throw new Error('You do not have permission to manage company memberships.');
+  return membership;
+}
+
+/** Company administrators see membership metadata only; this does not grant site access. */
+export async function listCompanyMembers(actorUid: string, companyId: number) {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0) throw new Error('Invalid company ID.');
+  await db.transaction(async (tx) => { await requireCompanyAdmin(tx, actorUid, companyId); });
+  return db.select({
+    id: companyMemberships.id,
+    userUid: users.uid,
+    email: users.email,
+    displayName: users.displayName,
+    role: companyMemberships.role,
+    status: companyMemberships.status,
+    createdAt: companyMemberships.createdAt,
+    updatedAt: companyMemberships.updatedAt,
+  }).from(companyMemberships)
+    .innerJoin(users, eq(companyMemberships.userUid, users.uid))
+    .where(eq(companyMemberships.companyId, companyId))
+    .orderBy(desc(companyMemberships.createdAt));
+}
+
+/** Assigns or reactivates an existing verified Watchpost account with role hierarchy enforcement. */
+export async function assignUserToCompany(
+  actorUid: string, companyId: number, targetUid: string, targetRole: CompanyRoleValue
+) {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0 || !targetUid || !isCompanyRole(targetRole)) {
+    throw new Error('Invalid company membership details.');
+  }
+  return db.transaction(async (tx) => {
+    const actor = await requireCompanyAdmin(tx, actorUid, companyId);
+    if (!canManageCompanyRole(actor.role, targetRole)) {
+      throw new Error('You do not have permission to assign this company role.');
+    }
+    const [target] = await tx.select({ uid: users.uid }).from(users).where(eq(users.uid, targetUid)).limit(1);
+    if (!target) throw new Error('Watchpost user not found.');
+    const [membership] = await tx.insert(companyMemberships).values({
+      companyId, userUid: targetUid, role: targetRole, status: 'active', updatedAt: new Date(),
+    }).onConflictDoUpdate({
+      target: [companyMemberships.companyId, companyMemberships.userUid],
+      set: { role: targetRole, status: 'active', updatedAt: new Date() },
+    }).returning();
+    await tx.insert(companyMembershipEvents).values({
+      companyId, membershipId: membership.id, action: 'assigned',
+      actorUid, targetUid, role: targetRole,
+    });
+    return membership;
+  });
+}
+
+/** Revokes membership without deleting its history; owner and self-revocation are prohibited. */
+export async function revokeCompanyMembership(actorUid: string, companyId: number, membershipId: number) {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(membershipId) || membershipId <= 0) {
+    throw new Error('Invalid company membership details.');
+  }
+  return db.transaction(async (tx) => {
+    await requireCompanyAdmin(tx, actorUid, companyId);
+    const [target] = await tx.select({
+      id: companyMemberships.id, userUid: companyMemberships.userUid,
+      role: companyMemberships.role, status: companyMemberships.status,
+    }).from(companyMemberships).where(and(
+      eq(companyMemberships.id, membershipId), eq(companyMemberships.companyId, companyId),
+    )).limit(1);
+    if (!target || target.status !== 'active') throw new Error('Company membership not found or already revoked.');
+    if (target.role === 'company_owner') throw new Error('The company owner membership cannot be revoked.');
+    if (target.userUid === actorUid) throw new Error('You cannot revoke your own company membership.');
+    if (COMPANY_ADMIN_ROLES.includes(target.role as typeof COMPANY_ADMIN_ROLES[number])) {
+      const activeAdmins = await tx.select({ id: companyMemberships.id }).from(companyMemberships).where(and(
+        eq(companyMemberships.companyId, companyId),
+        eq(companyMemberships.status, 'active'),
+        inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+      ));
+      if (activeAdmins.length <= 1) throw new Error('The last active company administrator cannot be revoked.');
+    }
+    await tx.update(companyMemberships).set({ status: 'revoked', updatedAt: new Date() })
+      .where(eq(companyMemberships.id, membershipId));
+    await tx.insert(companyMembershipEvents).values({
+      companyId, membershipId, action: 'revoked', actorUid,
+      targetUid: target.userUid, role: target.role as CompanyRoleValue,
+    });
+    return { id: membershipId };
+  });
+}
+
+/** Append-only company membership audit history, visible only to company administrators. */
+export async function listCompanyMembershipEvents(actorUid: string, companyId: number) {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0) throw new Error('Invalid company ID.');
+  await db.transaction(async (tx) => { await requireCompanyAdmin(tx, actorUid, companyId); });
+  return db.select({
+    id: companyMembershipEvents.id, membershipId: companyMembershipEvents.membershipId,
+    action: companyMembershipEvents.action, actorUid: companyMembershipEvents.actorUid,
+    targetUid: companyMembershipEvents.targetUid, role: companyMembershipEvents.role,
+    occurredAt: companyMembershipEvents.occurredAt,
+  }).from(companyMembershipEvents)
+    .where(eq(companyMembershipEvents.companyId, companyId))
+    .orderBy(desc(companyMembershipEvents.occurredAt)).limit(200);
 }
