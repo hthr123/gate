@@ -17,7 +17,7 @@ All routes require a verified Firebase bearer token. The server obtains the owne
 
 ## Armory records
 
-- `POST /api/ops/armory/weapons` creates or updates a weapon inventory record, including issue/return state. The weapon's site must belong to the authenticated user. Serial numbers are unique within an owner's inventory.
+- `POST /api/ops/armory/weapons` creates or updates a weapon inventory record, including registration and issue/return state. The weapon's site must belong to the authenticated user, and an issued weapon must reference a guard assigned to that same site. Serial numbers are unique within an owner's inventory. Ballistics verification cannot be self-certified through ordinary inventory updates.
 - `POST /api/ops/armory/handovers` appends an armory handover record. The record's site must belong to the authenticated user.
 
 ## Authorisation boundary
