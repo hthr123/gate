@@ -1238,6 +1238,31 @@ const VISITOR_PURPOSES: ReadonlySet<VisitorPurpose> = new Set([
   'delivery', 'contractor', 'client_guest', 'inspection', 'maintenance', 'other',
 ]);
 
+/** Return only the current site's visitor list for the dedicated gatehouse screen. */
+export async function listAssignedGatehouseVisitors(ownerUid: string, siteId: string): Promise<VisitorRecord[]> {
+  if (!ownerUid || !siteId) throw new Error('A valid site owner and site are required.');
+  const rows = await db.select().from(visitorLogs).where(and(
+    eq(visitorLogs.ownerUid, ownerUid),
+    eq(visitorLogs.siteId, siteId),
+  )).orderBy(desc(visitorLogs.createdAt)).limit(200);
+  return rows.map((row) => ({
+    id: row.visitorId,
+    siteId: row.siteId,
+    visitorName: row.visitorName,
+    company: row.company,
+    purpose: row.purpose as VisitorPurpose,
+    vehiclePlate: row.vehiclePlate ?? undefined,
+    badgeNumber: row.badgeNumber,
+    hostPerson: row.hostPerson,
+    receptionContactName: row.receptionContactName ?? undefined,
+    receptionConfirmedAt: row.receptionConfirmedAt?.toISOString(),
+    checkedInAt: row.checkedInAt,
+    checkedOutAt: row.checkedOutAt ?? undefined,
+    status: row.status as VisitorRecord['status'],
+    notes: row.notes ?? undefined,
+  }));
+}
+
 /** Create a new visitor entry; identity, site, status and timestamps are server-owned. */
 export async function checkInAssignedVisitor(
   ownerUid: string,
