@@ -1796,6 +1796,7 @@ export default function App() {
             isSimulating={isSimulating}
             onToggleSimulation={() => setIsSimulating((s) => !s)}
             onResetDemo={handleResetDemo}
+            allowDemoReset={!authUser}
             isDark={isDark}
             onToggleTheme={handleToggleTheme}
             mobileOpen={mobileMenuOpen}
