@@ -326,3 +326,30 @@ export async function updateCompanyCurrencies(
     }).from(companyCurrencies).where(eq(companyCurrencies.companyId, companyId));
   });
 }
+
+
+/** Lists only sites attached to a company, with their current client assignment. */
+export async function listSitesForCompany(userUid: string, companyId: number) {
+  const [membership] = await db
+    .select({ id: companyMemberships.id })
+    .from(companyMemberships)
+    .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+    .where(and(
+      eq(companies.status, 'active'),
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.userUid, userUid),
+      eq(companyMemberships.status, 'active'),
+    ))
+    .limit(1);
+  if (!membership) throw new Error('You do not have access to this company.');
+
+  return db.select({
+    siteId: sites.siteId,
+    name: sites.name,
+    address: sites.address,
+    clientId: sites.clientId,
+    clientName: clients.name,
+  }).from(sites)
+    .leftJoin(clients, eq(sites.clientId, clients.id))
+    .where(eq(sites.companyId, companyId));
+}
