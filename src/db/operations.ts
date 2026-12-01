@@ -1248,6 +1248,60 @@ export async function upsertVisitorRecord(uid: string, visitor: VisitorRecord) {
   }
 }
 
+export async function createAssignedPassDown(
+  ownerUid: string, actorUid: string, siteId: string, input: Omit<PassDownLogRecord, 'siteId' | 'loggedAt' | 'acknowledged'>
+): Promise<PassDownLogRecord> {
+  const validText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+  if (!ownerUid || !actorUid || !siteId || !validText(input.id, 160) ||
+      !validText(input.shiftWindow, 120) || !validText(input.shiftName, 80) ||
+      !validText(input.outgoingGuardName, 160) || !validText(input.outgoingGuardCallsign, 40) ||
+      !validText(input.incomingGuardName, 160) || !validText(input.incomingGuardCallsign, 40) ||
+      typeof input.keysAccountedFor !== 'boolean' || typeof input.radiosAccountedFor !== 'boolean' ||
+      typeof input.equipmentNotes !== 'string' || input.equipmentNotes.length > 4000 ||
+      !Array.isArray(input.standingOrders) || input.standingOrders.length > 50 ||
+      input.standingOrders.some((item) => typeof item !== 'string' || item.length > 500) ||
+      typeof input.openHazards !== 'string' || input.openHazards.length > 4000 ||
+      (input.patrolVehicleMileage != null && (!Number.isSafeInteger(input.patrolVehicleMileage) || input.patrolVehicleMileage < 0))) {
+    throw new Error('Invalid shift handover details.');
+  }
+  const record: PassDownLogRecord = { ...input, siteId, loggedAt: new Date().toISOString(), acknowledged: false };
+  await db.transaction(async (tx) => {
+    await tx.insert(passDownLogs).values({
+      ownerUid, passDownId: record.id, siteId, shiftWindow: record.shiftWindow,
+      shiftName: record.shiftName, outgoingGuardName: record.outgoingGuardName,
+      outgoingGuardCallsign: record.outgoingGuardCallsign, incomingGuardName: record.incomingGuardName,
+      incomingGuardCallsign: record.incomingGuardCallsign, keysAccountedFor: record.keysAccountedFor,
+      radiosAccountedFor: record.radiosAccountedFor, equipmentNotes: record.equipmentNotes,
+      patrolVehicleMileage: record.patrolVehicleMileage ?? null, standingOrders: record.standingOrders,
+      openHazards: record.openHazards, acknowledged: false, loggedAt: record.loggedAt,
+    });
+    await tx.insert(activityLogs).values({
+      ownerUid, actorUid, logId: randomUUID(), siteId, timestamp: record.loggedAt,
+      guardName: actorUid, callsign: actorUid.slice(0, 12), type: 'PASSDOWN',
+      message: `Shift handover submitted for ${record.shiftName} (${record.shiftWindow}).`,
+    });
+  });
+  return record;
+}
+
+export async function acknowledgeAssignedPassDown(
+  ownerUid: string, actorUid: string, siteId: string, passDownId: string
+): Promise<void> {
+  if (!ownerUid || !actorUid || !siteId || !passDownId || passDownId.length > 160) throw new Error('Invalid handover identifier.');
+  const timestamp = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    const [updated] = await tx.update(passDownLogs).set({ acknowledged: true })
+      .where(and(eq(passDownLogs.ownerUid, ownerUid), eq(passDownLogs.siteId, siteId),
+        eq(passDownLogs.passDownId, passDownId), eq(passDownLogs.acknowledged, false)))
+      .returning({ shiftName: passDownLogs.shiftName, shiftWindow: passDownLogs.shiftWindow });
+    if (!updated) throw new Error('Handover not found or already acknowledged.');
+    await tx.insert(activityLogs).values({
+      ownerUid, actorUid, logId: randomUUID(), siteId, timestamp,
+      guardName: actorUid, callsign: actorUid.slice(0, 12), type: 'PASSDOWN',
+      message: `Shift handover acknowledged: ${updated.shiftName} (${updated.shiftWindow}).`,
+    });
+  });
+}
 export async function upsertPassDownLogRecord(uid: string, record: PassDownLogRecord) {
   try {
     await assertOwnedSite(uid, record.siteId);
