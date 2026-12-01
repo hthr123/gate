@@ -1,0 +1,24 @@
+# Site assignment administration
+
+Watchpost now has an administrative API for recording which existing, verified application users are assigned to a company site.
+
+## Endpoints
+
+- `GET /api/organisations/:companyId/site-assignments` — lists assignments for company sites.
+- `POST /api/organisations/:companyId/sites/:siteId/assignments` — assigns an existing Firebase user by verified email. The role must be `site_supervisor` or `guard`.
+- `DELETE /api/organisations/:companyId/site-assignments/:assignmentId` — revokes an active assignment without deleting its history row.
+
+All endpoints require a Firebase-authenticated caller with an active `company_owner`, `system_admin`, or `operations_manager` membership. The target user must already have a Firebase account and a verified email address. Assignments are unique per site/user pair; assigning the same user again reactivates and updates that assignment.
+
+## Important access-control boundary
+
+**A site assignment is currently an administrative record, not an operational permission grant.** The API returns `operationalAccessEnabled: false` on assignment creation and listing. Existing operational workspace reads, bootstrap, and writes remain scoped to the authenticated site's owner UID. A user listed as assigned must not be treated as authorized to view or change that site's guards, incidents, patrols, visitor logs, armory records, or other operational data.
+
+Shared operational access must remain disabled until the complete read/write route set is migrated to a site-owner-aware authorization model, with composite owner/site scoping, actor auditing, and tests for cross-company and cross-site isolation. Do not change this boundary by enabling access in the UI alone.
+
+## Rollout status
+
+- Assignment persistence and company-admin API authorization: implemented on the feature branch.
+- Assignment management UI: not yet implemented.
+- Shared operational access: not implemented.
+- Database migration: existing `site_assignments` table is part of the earlier additive organisation migration; migration execution remains a separate deployment step.
