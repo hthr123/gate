@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
-import { IncidentSeverity, IncidentStatus, type Checkpoint, type CheckpointScanSubmission, type Incident, type SiteConfig } from '../types';
+import { IncidentSeverity, IncidentStatus, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
   companyId: number;
@@ -18,7 +18,7 @@ interface Props {
   onSignOut?: () => void;
   onSwitchSite?: () => void;
 }
-type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[] };
+type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[] };
 const makeId = () => 'INC-' + Date.now().toString(36).toUpperCase();
 
 export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
@@ -37,6 +37,21 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
   const [notice, setNotice] = useState('');
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [passDowns, setPassDowns] = useState<PassDownLogRecord[]>([]);
+  const [shiftName, setShiftName] = useState('Night');
+  const [shiftWindow, setShiftWindow] = useState('');
+  const [outgoingName, setOutgoingName] = useState('');
+  const [outgoingCallsign, setOutgoingCallsign] = useState('');
+  const [incomingName, setIncomingName] = useState('');
+  const [incomingCallsign, setIncomingCallsign] = useState('');
+  const [keysAccounted, setKeysAccounted] = useState(true);
+  const [radiosAccounted, setRadiosAccounted] = useState(true);
+  const [equipmentNotes, setEquipmentNotes] = useState('');
+  const [vehicleMileage, setVehicleMileage] = useState('');
+  const [standingOrdersText, setStandingOrdersText] = useState('');
+  const [openHazards, setOpenHazards] = useState('');
+  const [savingPassDown, setSavingPassDown] = useState(false);
+  const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const response = await authedFetch(base + '/workspace');
@@ -48,6 +63,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
     setSite(resolvedSite);
     setCheckpoints(workspace.checkpoints ?? []);
     setIncidents(workspace.incidents ?? []);
+    setPassDowns(workspace.passDownLogs ?? []);
   }, [authedFetch, base, assignedSite.siteId]);
 
   useEffect(() => {
