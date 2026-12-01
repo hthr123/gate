@@ -57,6 +57,13 @@
       "when": 1796083207000,
       "tag": "0008_vehicle_management",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796083208000,
+      "tag": "0009_temporary_vehicle_authorisations",
+      "breakpoints": true
     }
   ]
 }
