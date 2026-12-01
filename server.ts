@@ -4,6 +4,8 @@ import {
   createCompanyForUser,
   listClientsForCompany,
   listCompaniesForUser,
+  listCurrenciesForCompany,
+  updateCompanyCurrencies,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
 import express from 'express';
@@ -96,12 +98,13 @@ async function startServer() {
 
   app.post('/api/organisations', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const { name, legalName, registrationNumber, defaultCurrency } = req.body ?? {};
+      const { name, legalName, registrationNumber, defaultCurrency, supportedCurrencies } = req.body ?? {};
       if (
         typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
         (legalName != null && (typeof legalName !== 'string' || legalName.length > 200)) ||
         (registrationNumber != null && (typeof registrationNumber !== 'string' || registrationNumber.length > 100)) ||
-        (defaultCurrency != null && (typeof defaultCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(defaultCurrency)))
+        (defaultCurrency != null && (typeof defaultCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(defaultCurrency))),
+        (supportedCurrencies != null && (!Array.isArray(supportedCurrencies) || supportedCurrencies.length === 0 || supportedCurrencies.length > 20 || supportedCurrencies.some((code: unknown) => typeof code !== 'string' || !/^[A-Za-z]{3}$/.test(code))))
       ) {
         res.status(400).json({ error: 'Invalid organisation details.' });
         return;
@@ -112,6 +115,7 @@ async function startServer() {
         legalName,
         registrationNumber,
         defaultCurrency,
+        supportedCurrencies,
       });
       res.status(201).json({ company });
     } catch (error) {
@@ -122,6 +126,56 @@ async function startServer() {
       }
       console.error('POST /api/organisations error:', error);
       res.status(400).json({ error: 'Unable to create organisation with the supplied details.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/currencies', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const currencies = await listCurrenciesForCompany(req.user!.uid, companyId);
+      res.json({ currencies });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have access')) {
+        res.status(403).json({ error: 'You do not have access to this organisation.' });
+        return;
+      }
+      console.error('GET /api/organisations/:companyId/currencies error:', error);
+      res.status(500).json({ error: 'Unable to load company currencies.' });
+    }
+  });
+
+  app.put('/api/organisations/:companyId/currencies', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const { currencies, defaultCurrency } = req.body ?? {};
+      if (
+        !Number.isSafeInteger(companyId) || companyId <= 0 ||
+        !Array.isArray(currencies) || currencies.length === 0 || currencies.length > 20 ||
+        currencies.some((code: unknown) => typeof code !== 'string' || !/^[A-Za-z]{3}$/.test(code)) ||
+        typeof defaultCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(defaultCurrency)
+      ) {
+        res.status(400).json({ error: 'Invalid currency configuration.' });
+        return;
+      }
+      const updated = await updateCompanyCurrencies(req.user!.uid, companyId, currencies, defaultCurrency);
+      res.json({ currencies: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have permission')) {
+        res.status(403).json({ error: 'You do not have permission to manage company currencies.' });
+        return;
+      }
+      if (message.includes('do not have access')) {
+        res.status(403).json({ error: 'You do not have access to this organisation.' });
+        return;
+      }
+      console.error('PUT /api/organisations/:companyId/currencies error:', error);
+      res.status(400).json({ error: 'Unable to update company currencies.' });
     }
   });
 
