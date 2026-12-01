@@ -146,7 +146,11 @@ export const siteAssignmentEvents = pgTable(
     targetUid: text('target_uid').references(() => users.uid, { onDelete: 'set null' }),
     role: text('role').notNull(),
     occurredAt: timestamp('occurred_at').defaultNow().notNull(),
-  }
+  },
+  (table) => [
+    check('site_assignment_events_action_check', sql`${table.action} IN ('assigned', 'revoked')`),
+    check('site_assignment_events_role_check', sql`${table.role} IN ('site_supervisor', 'guard')`),
+  ]
 );
 
 export const sites = pgTable(
