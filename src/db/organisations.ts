@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   clients,
@@ -204,6 +204,7 @@ export async function assignOwnedSiteToClient(
       .where(and(
         eq(sites.ownerUid, userUid),
         eq(sites.siteId, siteId.trim()),
+        or(isNull(sites.companyId), eq(sites.companyId, companyId)),
       ))
       .returning({ siteId: sites.siteId, companyId: sites.companyId, clientId: sites.clientId });
 
