@@ -1854,6 +1854,10 @@ export default function App() {
     return <AssignedGatehousePortal assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} />;
   }
 
+  if (assignedGuardSite && authUser) {
+    return <AssignedGuardPortal assignedSite={assignedGuardSite} authedFetch={authedFetch} onSignOut={handleSignOut} />;
+  }
+
   return (
     <GoogleMapsProvider
       isAuthenticated={Boolean(authUser)}
