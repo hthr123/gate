@@ -29,6 +29,7 @@ import {
   loadWorkspaceForAssignedSite,
   recordAssignedCheckpointScan,
   createAssignedIncidentRecord,
+  resolveAssignedIncident,
   checkInAssignedVisitor,
   checkOutAssignedVisitor,
   createAssignedPassDown,
@@ -545,6 +546,50 @@ async function startServer() {
       }
       console.error('POST assigned incident error:', error);
       res.status(400).json({ error: 'Unable to create incident.' });
+    }
+  });
+
+
+
+  // Only an assigned site supervisor can resolve an incident at this exact site.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/incidents/:incidentId/resolve', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const incidentId = String(req.params.incidentId || '');
+      const resolutionNote = req.body?.resolutionNote;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !incidentId.trim() || incidentId.length > 160 ||
+          typeof resolutionNote !== 'string' || !resolutionNote.trim() ||
+          resolutionNote.trim().length > 4000) {
+        res.status(400).json({ error: 'A valid incident ID and resolution note are required.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'incident_resolve'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may resolve incidents.' });
+        return;
+      }
+      await resolveAssignedIncident(
+        context.ownerUid, req.user!.uid, context.siteId, incidentId, resolutionNote
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to resolve incidents at this site.' });
+        return;
+      }
+      if (message.includes('Unresolved incident not found')) {
+        res.status(404).json({ error: 'Unresolved incident not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned incident resolution error:', error);
+      res.status(400).json({ error: 'Unable to resolve incident.' });
     }
   });
 
