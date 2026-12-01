@@ -38,6 +38,7 @@ import type {
   SiteId,
   SiteMapsBriefing,
   VisitorRecord,
+  VisitorPurpose,
   PassDownLogRecord,
 } from '../types.ts';
 
@@ -1100,6 +1101,121 @@ export async function saveMapsBriefingRecord(
   }
 }
 
+
+
+const VISITOR_PURPOSES: ReadonlySet<VisitorPurpose> = new Set([
+  'delivery', 'contractor', 'client_guest', 'inspection', 'maintenance', 'other',
+]);
+
+/** Create a new visitor entry; identity, site, status and timestamps are server-owned. */
+export async function checkInAssignedVisitor(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  input: {
+    visitorName: string;
+    company: string;
+    purpose: VisitorPurpose;
+    vehiclePlate?: string;
+    badgeNumber: string;
+    hostPerson: string;
+    notes?: string;
+  }
+): Promise<VisitorRecord> {
+  const clean = (value: unknown, max: number) =>
+    typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max;
+  if (
+    !ownerUid || !actorUid || !siteId ||
+    !clean(input.visitorName, 160) || !clean(input.company, 160) ||
+    !VISITOR_PURPOSES.has(input.purpose) || !clean(input.badgeNumber, 40) ||
+    !clean(input.hostPerson, 160) ||
+    (input.vehiclePlate != null && (typeof input.vehiclePlate !== 'string' || input.vehiclePlate.length > 40)) ||
+    (input.notes != null && (typeof input.notes !== 'string' || input.notes.length > 2000))
+  ) throw new Error('Invalid visitor check-in details.');
+
+  const id = randomUUID();
+  const checkedInAt = new Date().toISOString();
+  const visitor: VisitorRecord = {
+    id,
+    siteId,
+    visitorName: input.visitorName.trim(),
+    company: input.company.trim(),
+    purpose: input.purpose,
+    vehiclePlate: input.vehiclePlate?.trim() || undefined,
+    badgeNumber: input.badgeNumber.trim(),
+    hostPerson: input.hostPerson.trim(),
+    checkedInAt,
+    status: 'ON_SITE',
+    notes: input.notes?.trim() || undefined,
+  };
+
+  await db.transaction(async (tx) => {
+    await tx.insert(visitorLogs).values({
+      ownerUid,
+      visitorId: id,
+      siteId,
+      visitorName: visitor.visitorName,
+      company: visitor.company,
+      purpose: visitor.purpose,
+      vehiclePlate: visitor.vehiclePlate ?? null,
+      badgeNumber: visitor.badgeNumber,
+      hostPerson: visitor.hostPerson,
+      checkedInAt,
+      checkedOutAt: null,
+      status: 'ON_SITE',
+      notes: visitor.notes ?? null,
+    });
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId,
+      timestamp: checkedInAt,
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'VISITOR',
+      message: `Visitor checked in: ${visitor.visitorName} (badge ${visitor.badgeNumber}).`,
+    });
+  });
+  return visitor;
+}
+
+/** Check out only a currently-on-site visitor belonging to this exact owner/site. */
+export async function checkOutAssignedVisitor(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  visitorId: string
+): Promise<void> {
+  if (!ownerUid || !actorUid || !siteId || !visitorId || visitorId.length > 160) {
+    throw new Error('Invalid visitor checkout details.');
+  }
+  const checkedOutAt = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    const [visitor] = await tx.update(visitorLogs)
+      .set({ status: 'CHECKED_OUT', checkedOutAt })
+      .where(and(
+        eq(visitorLogs.ownerUid, ownerUid),
+        eq(visitorLogs.siteId, siteId),
+        eq(visitorLogs.visitorId, visitorId),
+        eq(visitorLogs.status, 'ON_SITE'),
+      ))
+      .returning({ visitorName: visitorLogs.visitorName, badgeNumber: visitorLogs.badgeNumber });
+    if (!visitor) throw new Error('Visitor not found, not on site, or already checked out.');
+
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId,
+      timestamp: checkedOutAt,
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'VISITOR',
+      message: `Visitor checked out: ${visitor.visitorName} (badge ${visitor.badgeNumber}).`,
+    });
+  });
+}
 
 export async function upsertVisitorRecord(uid: string, visitor: VisitorRecord) {
   try {
