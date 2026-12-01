@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import type { Checkpoint, CheckpointScanSubmission, Incident, IncidentSeverity, SiteConfig } from '../types';
@@ -66,7 +66,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
     setScannerOpen(false);
   }, [authedFetch, base, refresh]);
 
-  const submitIncident = async (event: React.FormEvent) => {
+  const submitIncident = async (event: FormEvent) => {
     event.preventDefault();
     if (!incidentTitle.trim() || !description.trim()) return;
     setSaving(true); setError(''); setNotice('');
