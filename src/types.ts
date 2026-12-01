@@ -12,6 +12,7 @@ export type NavTab =
   | 'passdown'
   | 'visitors'
   | 'vehicles'
+  | 'gatehouse'
   | 'armory';
 
 export enum GuardStatus {
