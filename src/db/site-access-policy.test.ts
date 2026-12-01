@@ -50,3 +50,8 @@ test('site supervisors receive guard actions plus site operational management', 
     assert.equal(canPerformSiteAction('site_supervisor', action), true, action);
   }
 });
+
+test('guard telemetry management is supervisor-only', () => {
+  assert.equal(canPerformSiteAction('guard', 'guard_telemetry_write'), false);
+  assert.equal(canPerformSiteAction('site_supervisor', 'guard_telemetry_write'), true);
+});
