@@ -317,6 +317,8 @@ export interface ArmoryHandoverLog {
 
 export interface CheckpointScanSubmission {
   checkpointId: string;
+  credential?: string;
+  method?: 'NFC' | 'QR';
   guardId: string;
   guardName: string;
   guardCallsign: string;
