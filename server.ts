@@ -27,6 +27,8 @@ import {
   insertIncidentRecord,
   loadWorkspaceForUser,
   loadWorkspaceForAssignedSite,
+  recordAssignedCheckpointScan,
+  createAssignedIncidentRecord,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
   upsertCheckpointRecord,
@@ -459,6 +461,84 @@ async function startServer() {
       }
       console.error('GET assigned site workspace error:', error);
       res.status(500).json({ error: 'Unable to load assigned site workspace.' });
+    }
+  });
+
+
+  // Assigned guards and supervisors can record a scan against an existing
+  // checkpoint. The checkpoint configuration itself is never accepted here.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/scan', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const checkpointId = String(req.params.checkpointId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !checkpointId.trim() || checkpointId.length > 160) {
+        res.status(400).json({ error: 'Invalid site or checkpoint identifier.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'checkpoint_scan'
+      );
+      await recordAssignedCheckpointScan(
+        context.ownerUid, req.user!.uid, context.siteId, checkpointId
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to scan checkpoints at this site.' });
+        return;
+      }
+      if (message.includes('Checkpoint not found')) {
+        res.status(404).json({ error: 'Checkpoint not found at this site.' });
+        return;
+      }
+      console.error('POST assigned checkpoint scan error:', error);
+      res.status(400).json({ error: 'Unable to record checkpoint scan.' });
+    }
+  });
+
+  // Assigned guards/supervisors may create new incidents only. Status is forced
+  // to OPEN and the authenticated actor is recorded server-side.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/incidents', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const supplied = req.body?.incident as Incident | undefined;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !supplied || typeof supplied.id !== 'string' || !supplied.id.trim() ||
+          typeof supplied.title !== 'string' || !supplied.title.trim() ||
+          typeof supplied.description !== 'string' || typeof supplied.zone !== 'string') {
+        res.status(400).json({ error: 'Invalid incident details.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'incident_create'
+      );
+      await createAssignedIncidentRecord(context.ownerUid, req.user!.uid, {
+        ...supplied,
+        siteId: context.siteId,
+        status: 'OPEN',
+        resolutionNote: undefined,
+      });
+      res.status(201).json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to report incidents at this site.' });
+        return;
+      }
+      if ((error as { code?: string })?.code === '23505') {
+        res.status(409).json({ error: 'An incident with that identifier already exists.' });
+        return;
+      }
+      console.error('POST assigned incident error:', error);
+      res.status(400).json({ error: 'Unable to create incident.' });
     }
   });
 
