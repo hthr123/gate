@@ -95,7 +95,10 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'watchpost_console_v1';
-const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
+const DEMO_MODE =
+  import.meta.env.VITE_DEMO_MODE === 'true' &&
+  typeof window !== 'undefined' &&
+  window.location.hostname === 'watchpost-web-preview-preview.up.railway.app';
 
 function getDefaultState(): PersistedState {
   return {
