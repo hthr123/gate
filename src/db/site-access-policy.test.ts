@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { canPerformSiteAction, isSiteRole, type SiteOperationalAction } from './site-access-policy.ts';
+
+const allActions: SiteOperationalAction[] = [
+  'view_site_workspace',
+  'checkpoint_scan',
+  'incident_create',
+  'visitor_check_in',
+  'visitor_check_out',
+  'pass_down_create',
+  'activity_append',
+  'guard_telemetry_write',
+  'checkpoint_configure',
+  'incident_resolve',
+  'sensor_manage',
+  'alert_manage',
+  'shift_manage',
+  'visitor_manage',
+  'pass_down_acknowledge',
+  'armory_manage',
+  'maps_briefing_manage',
+];
+
+test('site role validator accepts only supported site roles', () => {
+  assert.equal(isSiteRole('guard'), true);
+  assert.equal(isSiteRole('site_supervisor'), true);
+  assert.equal(isSiteRole('company_owner'), false);
+  assert.equal(isSiteRole('client_admin'), false);
+  assert.equal(isSiteRole(null), false);
+});
+
+test('guards receive only field-operational actions', () => {
+  const allowed = new Set<SiteOperationalAction>([
+    'view_site_workspace',
+    'checkpoint_scan',
+    'incident_create',
+    'visitor_check_in',
+    'visitor_check_out',
+    'pass_down_create',
+    'activity_append',
+  ]);
+  for (const action of allActions) {
+    assert.equal(canPerformSiteAction('guard', action), allowed.has(action), action);
+  }
+});
+
+test('site supervisors receive guard actions plus site operational management', () => {
+  for (const action of allActions) {
+    assert.equal(canPerformSiteAction('site_supervisor', action), true, action);
+  }
+});
