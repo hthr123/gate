@@ -49,6 +49,22 @@ export const companies = pgTable(
   ]
 );
 
+export const companyCurrencies = pgTable(
+  'company_currencies',
+  {
+    id: serial('id').primaryKey(),
+    companyId: integer('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+    currencyCode: text('currency_code').notNull(),
+    isEnabled: boolean('is_enabled').notNull().default(true),
+    isDefault: boolean('is_default').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('company_currencies_company_code_idx').on(table.companyId, table.currencyCode),
+  ]
+);
+
 export const clients = pgTable(
   'clients',
   {
@@ -474,6 +490,7 @@ export const armoryHandovers = pgTable(
 );
 
 export const companiesRelations = relations(companies, ({ many }) => ({
+  currencies: many(companyCurrencies),
   clients: many(clients),
   memberships: many(companyMemberships),
 }));
