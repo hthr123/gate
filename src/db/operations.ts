@@ -294,7 +294,7 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         id: v.visitorId, siteId: v.siteId, visitorName: v.visitorName,
         company: v.company, purpose: v.purpose as VisitorRecord['purpose'],
         vehiclePlate: v.vehiclePlate ?? undefined, badgeNumber: v.badgeNumber,
-        hostPerson: v.hostPerson, checkedInAt: v.checkedInAt,
+        hostPerson: v.hostPerson, receptionContactName: v.receptionContactName ?? null, receptionConfirmedAt: v.receptionConfirmedAt ? new Date(v.receptionConfirmedAt) : null, checkedInAt: v.checkedInAt,
         checkedOutAt: v.checkedOutAt ?? undefined,
         status: v.status as VisitorRecord['status'], notes: v.notes ?? undefined,
       })),
@@ -737,7 +737,8 @@ export async function bootstrapWorkspaceForUser(
           ownerUid: uid, visitorId: v.id, siteId: v.siteId,
           visitorName: v.visitorName, company: v.company, purpose: v.purpose,
           vehiclePlate: v.vehiclePlate ?? null, badgeNumber: v.badgeNumber,
-          hostPerson: v.hostPerson, receptionContactName: v.receptionContactName ?? undefined,\n         receptionConfirmedAt: v.receptionConfirmedAt?.toISOString(), checkedInAt: v.checkedInAt,
+          hostPerson: v.hostPerson, receptionContactName: v.receptionContactName ?? undefined,
+         receptionConfirmedAt: v.receptionConfirmedAt?.toISOString(), checkedInAt: v.checkedInAt,
           checkedOutAt: v.checkedOutAt ?? null, status: v.status, notes: v.notes ?? null,
         }))).onConflictDoNothing();
       }
