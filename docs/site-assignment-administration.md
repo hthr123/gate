@@ -7,8 +7,9 @@ Watchpost now has an administrative API for recording which existing, verified a
 - `GET /api/organisations/:companyId/site-assignments` — lists assignments for company sites.
 - `POST /api/organisations/:companyId/sites/:siteId/assignments` — assigns an existing Firebase user by verified email. The role must be `site_supervisor` or `guard`.
 - `DELETE /api/organisations/:companyId/site-assignments/:assignmentId` — revokes an active assignment without deleting its history row.
+- `GET /api/organisations/:companyId/site-assignment-events` — returns the latest 200 assignment/revocation events for company administrators.
 
-All endpoints require a Firebase-authenticated caller with an active `company_owner`, `system_admin`, or `operations_manager` membership. The target user must already have a Firebase account and a verified email address. Assignments are unique per site/user pair; assigning the same user again reactivates and updates that assignment.
+All endpoints require a Firebase-authenticated caller with an active `company_owner`, `system_admin`, or `operations_manager` membership. The target user must already have a Firebase account and a verified email address. Assignments are unique per site/user pair; assigning the same user again reactivates and updates that assignment. Each assignment and revocation also appends an event containing the actor UID, target UID, role, action and timestamp. The Organisation screen displays the latest 200 events. Event rows are retained when an assignment is revoked; deleting a site or its assignment still cascades its associated events.
 
 ## Important access-control boundary
 
@@ -19,6 +20,7 @@ Shared operational access must remain disabled until the complete read/write rou
 ## Rollout status
 
 - Assignment persistence and company-admin API authorization: implemented on the feature branch.
+- Append-only assignment lifecycle events and administrator attribution: implemented; migration `0005_site_assignment_audit.sql` must be applied before using the new audit fields/endpoints.
 - Assignment management UI: implemented in the Organisation screen for company administrators.
 - Shared operational access: not implemented.
 - Database migration: existing `site_assignments` table is part of the earlier additive organisation migration; migration execution remains a separate deployment step.
