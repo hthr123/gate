@@ -1958,7 +1958,9 @@ export default function App() {
 
           {activeTab === 'checkpoints' && (
             <CheckpointsView
-              siteName={activeSite.name}
+              site={activeSite}
+              authedFetch={authedFetch}
+              demoMode={DEMO_MODE}
               checkpoints={siteCheckpoints}
               onManualScanCheckpoint={handleManualScanCheckpoint}
               onOpenQrPrintModal={() => setQrPrintModalOpen(true)}
