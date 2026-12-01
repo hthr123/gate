@@ -1161,6 +1161,8 @@ export default function App() {
       pushAlerts,
       visitors,
       passDownLogs,
+      armoryWeapons,
+      armoryHandovers,
       isDark,
     };
 
@@ -1189,12 +1191,27 @@ export default function App() {
     if (backupState.pushAlerts) setPushAlerts(backupState.pushAlerts);
     if (backupState.visitors) setVisitors(backupState.visitors);
     if (backupState.passDownLogs) setPassDownLogs(backupState.passDownLogs);
+    if (backupState.armoryWeapons) setArmoryWeapons(backupState.armoryWeapons);
+    if (backupState.armoryHandovers) setArmoryHandovers(backupState.armoryHandovers);
     if (typeof backupState.isDark === 'boolean') setIsDark(backupState.isDark);
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(backupState));
-    } catch {
-      // ignore
+    if (authUser) {
+      // An authenticated restore is a deliberate server-side workspace replacement.
+      // Never write authenticated records into the shared demo localStorage cache.
+      void authedFetch('/api/ops/bootstrap', {
+        method: 'POST',
+        body: JSON.stringify({ workspace: backupState, reset: true }),
+      }).catch(console.error);
+      void saveUserWorkspacePrefs(authUser.uid, {
+        activeSiteId: backupState.activeSiteId,
+        isDark: backupState.isDark,
+      }).catch(console.error);
+    } else {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(backupState));
+      } catch {
+        // Ignore storage quota or availability errors.
+      }
     }
   };
 
