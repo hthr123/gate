@@ -29,3 +29,9 @@ When preparing a development database, review both numbered migrations and apply
 The currency configuration is introduced additively in `0003_company_currencies.sql`. Existing companies receive their current `default_currency` as their initial enabled currency; no financial or operational records are rewritten. `0004_company_currency_default_constraint.sql` enforces at most one default currency per company at the database level.
 
 Company administrators can enable or disable supported currency codes and select one default currency through the authenticated organisation API. Disabled currency rows are retained rather than deleted so prior configuration can be audited.
+
+## Site assignment audit migration
+
+The additive migration `0005_site_assignment_audit.sql` adds nullable administrator attribution columns to `site_assignments` and creates `site_assignment_events`. Existing assignment rows remain valid; historical events begin recording only after the migration and application code are deployed. The event table stores assignment/revocation action, actor UID, target UID, role and timestamp. Event history is retained when an assignment is revoked; deleting the underlying site/assignment removes its dependent events by foreign-key cascade.
+
+Before applying migrations, run `bun run db:check` (or `npm run db:check`) to validate the Drizzle migration journal. CI also runs this check. This validates migration metadata only; it does not replace a backed-up development database migration and integration test.
