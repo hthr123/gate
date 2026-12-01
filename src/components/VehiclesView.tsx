@@ -41,7 +41,8 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const [validUntil, setValidUntil] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
   const [movementPlate, setMovementPlate] = useState('');
-  const [driverName, setDriverName] = useState('');\n  const [driverVerified, setDriverVerified] = useState(false);
+  const [driverName, setDriverName] = useState('');
+  const [driverVerified, setDriverVerified] = useState(false);
   const [host, setHost] = useState('');
   const [purpose, setPurpose] = useState('');
   const [direction, setDirection] = useState<'entry' | 'exit'>('entry');
@@ -207,7 +208,8 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
           <div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>setDirection('entry')} className={direction==='entry'?buttonClass:secondaryClass}><LogIn size={15}/> Entry</button><button type="button" onClick={()=>setDirection('exit')} className={direction==='exit'?buttonClass:secondaryClass}><LogOut size={15}/> Exit</button></div>
           <label className="block text-xs text-slate-500">Vehicle registration *<input required value={movementPlate} onChange={e=>setMovementPlate(e.target.value.toUpperCase())} className={fieldClass} placeholder="Enter number plate"/></label>
           <label className="block text-xs text-slate-500">Driver name *<input required value={driverName} onChange={e=>setDriverName(e.target.value)} className={fieldClass} placeholder="Confirm driver identity"/></label>
-          {direction === 'entry' && <label className="flex items-start gap-2 rounded-lg bg-slate-50 dark:bg-slate-800 p-3 text-xs text-slate-700 dark:text-slate-200"><input type="checkbox" checked={driverVerified} onChange={e=>setDriverVerified(e.target.checked)} className="mt-0.5"/><span>I have checked the driver's identity and confirmed they are permitted to enter. This verification is recorded.</span></label>}\n          <label className="block text-xs text-slate-500">Host / person being visited<input value={host} onChange={e=>setHost(e.target.value)} className={fieldClass}/></label>
+          {direction === 'entry' && <label className="flex items-start gap-2 rounded-lg bg-slate-50 dark:bg-slate-800 p-3 text-xs text-slate-700 dark:text-slate-200"><input type="checkbox" checked={driverVerified} onChange={e=>setDriverVerified(e.target.checked)} className="mt-0.5"/><span>I have checked the driver's identity and confirmed they are permitted to enter. This verification is recorded.</span></label>}
+          <label className="block text-xs text-slate-500">Host / person being visited<input value={host} onChange={e=>setHost(e.target.value)} className={fieldClass}/></label>
           <label className="block text-xs text-slate-500">Purpose<input value={purpose} onChange={e=>setPurpose(e.target.value)} className={fieldClass}/></label>
           <button disabled={saving || demoMode || (direction === 'entry' && !driverVerified)} className={buttonClass+' w-full'}><CheckCircle2 size={15}/> Record {direction}</button>
         </form>
