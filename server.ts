@@ -323,14 +323,14 @@ async function startServer() {
     }
   });
 
-  app.post('/api/organisations/:companyId/sites/:siteId/assignments', requireAuth, async (req: AuthRequest, res) => {
+  app.post('/api/organisations/:companyId/sites/:sitePk/assignments', requireAuth, async (req: AuthRequest, res) => {
     try {
       const companyId = Number(req.params.companyId);
-      const siteId = String(req.params.siteId || '');
+      const sitePk = Number(req.params.sitePk);
       const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
       const role = req.body?.role;
       if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
-          !siteId || siteId.length > 160 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
           !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
           !['site_supervisor', 'guard'].includes(role)) {
         res.status(400).json({ error: 'Provide a valid user email and site role.' });
@@ -352,7 +352,7 @@ async function startServer() {
       const assignment = await assignUserToCompanySite(
         req.user!.uid,
         companyId,
-        siteId,
+        sitePk,
         firebaseUser.uid,
         role
       );
