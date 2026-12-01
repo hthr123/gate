@@ -71,3 +71,39 @@ export async function resolveAssignedSiteContext(
     role: row.role,
   };
 }
+
+/**
+ * Lists only the assigned site directory for a user. This exposes site identity
+ * metadata, not guards, incidents, patrols, visitors, armory or other operations.
+ */
+export async function listAssignedSitesForUser(actorUid: string) {
+  if (!actorUid) throw new Error('A valid authenticated user is required.');
+
+  const rows = await db.select({
+    sitePk: sites.pk,
+    siteId: sites.siteId,
+    name: sites.name,
+    address: sites.address,
+    timezoneLabel: sites.timezoneLabel,
+    companyId: companies.id,
+    companyName: companies.name,
+    clientId: clients.id,
+    clientName: clients.name,
+    role: siteAssignments.role,
+  })
+    .from(siteAssignments)
+    .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
+    .innerJoin(companies, eq(sites.companyId, companies.id))
+    .leftJoin(clients, eq(sites.clientId, clients.id))
+    .where(and(
+      eq(siteAssignments.userUid, actorUid),
+      eq(siteAssignments.status, 'active'),
+      eq(companies.status, 'active'),
+      or(isNull(sites.clientId), eq(clients.status, 'active')),
+    ))
+    .orderBy(sites.name);
+
+  return rows.filter((row) =>
+    isSiteRole(row.role) && canPerformSiteAction(row.role, 'view_site_workspace')
+  );
+}
