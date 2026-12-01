@@ -21,3 +21,15 @@ Existing operational records continue to use their existing `owner_uid` ownershi
 - `PUT /api/organisations/:companyId/currencies` replaces the enabled set and default currency. Only company_owner, system_admin and operations_manager memberships may update it.
 - `POST /api/organisations` accepts `supportedCurrencies` alongside `defaultCurrency`; the default must be included in the supported set.
 - `GET /api/organisations/:companyId/sites` lists sites linked to the company, including their current client assignment.
+
+
+## Company team membership administration
+
+These endpoints are restricted to active company administrators (company owner, system administrator or operations manager):
+
+- `GET /api/organisations/:companyId/members` lists company membership metadata.
+- `POST /api/organisations/:companyId/members` adds or reactivates an existing verified Watchpost account by email. It is not an email invitation.
+- `DELETE /api/organisations/:companyId/members/:membershipId` revokes a membership without deleting its audit trail.
+- `GET /api/organisations/:companyId/membership-events` returns the latest 200 membership lifecycle events.
+
+Role assignment is hierarchical: owners may assign non-owner roles; system administrators may assign operations manager and lower roles; operations managers may assign area manager, HR officer and finance officer. Company-owner memberships cannot be assigned or revoked through these routes. Self-revocation and revoking the last active administrator are blocked. Membership does not itself grant site operational access.
