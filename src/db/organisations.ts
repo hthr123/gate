@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   clients,
@@ -397,6 +397,41 @@ export async function listSiteAssignmentsForCompany(userUid: string, companyId: 
     .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
     .innerJoin(users, eq(siteAssignments.userUid, users.uid))
     .where(eq(sites.companyId, companyId));
+}
+
+/** Returns append-only assignment lifecycle events to authorised company administrators. */
+export async function listSiteAssignmentEventsForCompany(userUid: string, companyId: number) {
+  const [membership] = await db
+    .select({ id: companyMemberships.id })
+    .from(companyMemberships)
+    .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+    .where(and(
+      eq(companies.status, 'active'),
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.userUid, userUid),
+      eq(companyMemberships.status, 'active'),
+      inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+    ))
+    .limit(1);
+  if (!membership) throw new Error('You do not have permission to view site assignment history.');
+
+  return db.select({
+    id: siteAssignmentEvents.id,
+    assignmentId: siteAssignmentEvents.assignmentId,
+    siteId: sites.siteId,
+    siteName: sites.name,
+    action: siteAssignmentEvents.action,
+    actorUid: siteAssignmentEvents.actorUid,
+    targetUid: siteAssignmentEvents.targetUid,
+    role: siteAssignmentEvents.role,
+    occurredAt: siteAssignmentEvents.occurredAt,
+  })
+    .from(siteAssignmentEvents)
+    .innerJoin(siteAssignments, eq(siteAssignmentEvents.assignmentId, siteAssignments.id))
+    .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
+    .where(eq(sites.companyId, companyId))
+    .orderBy(desc(siteAssignmentEvents.occurredAt))
+    .limit(200);
 }
 
 /**
