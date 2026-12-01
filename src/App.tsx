@@ -275,16 +275,35 @@ export default function App() {
       unsubPrefs = undefined;
       unsubBriefings = undefined;
 
+      setAuthReady(false);
+      setAuthUser(user);
+      setIsSimulating(false);
+
+      // Never carry demo data or another signed-in user's in-memory state into
+      // an authenticated workspace. PostgreSQL hydration repopulates supported
+      // operational records below; unsupported modules remain empty until their
+      // own persistence endpoints are implemented.
+      setSites({});
+      setActiveSiteId('');
+      setGuards([]);
+      setCheckpoints([]);
+      setIncidents([]);
+      setActivity([]);
+      setShifts([]);
+      setSensors([]);
+      setPushAlerts([]);
+      setVisitors([]);
+      setPassDownLogs([]);
+      setArmoryWeapons([]);
+      setArmoryHandovers([]);
+      setSiteBriefings({});
+
       if (!user) {
         idTokenRef.current = null;
         setAuthUser(null);
         setAuthReady(true);
         return;
       }
-
-      setAuthUser(user);
-      setIsSimulating(false);
-      setAuthReady(true);
 
       try {
         idTokenRef.current = await user.getIdToken();
