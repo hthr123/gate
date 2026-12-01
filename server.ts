@@ -523,6 +523,10 @@ async function startServer() {
       const context = await resolveAssignedSiteContext(
         req.user!.uid, companyId, sitePk, 'view_site_workspace'
       );
+      if (context.role === 'gatehouse_operator') {
+        res.status(403).json({ error: 'Gatehouse operators do not have access to the patrol workspace.' });
+        return;
+      }
       const workspace = await loadWorkspaceForAssignedSite(
         context.ownerUid, context.siteId, context.role
       );
