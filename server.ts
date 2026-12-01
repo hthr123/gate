@@ -857,6 +857,66 @@ async function startServer() {
     }
   });
 
+
+  // Owner-workspace vehicle management. Site ownership is checked inside each service.
+  app.get('/api/ops/vehicles/:siteId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const vehicles = await listRegisteredVehicles(req.user!.uid, String(req.params.siteId), String(req.query.search ?? '').slice(0, 100));
+      res.json({ vehicles });
+    } catch (error) {
+      console.error('GET vehicle register error:', error);
+      res.status(404).json({ error: 'Unable to load vehicle register for this site.' });
+    }
+  });
+
+  app.post('/api/ops/vehicles/:siteId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const vehicle = await registerVehicle(req.user!.uid, req.user!.uid, String(req.params.siteId), req.body?.vehicle ?? {});
+      res.status(201).json({ vehicle });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.toLowerCase().includes('unique constraint')) {
+        res.status(409).json({ error: 'That registration number is already registered at this site.' }); return;
+      }
+      console.error('POST vehicle registration error:', error);
+      res.status(400).json({ error: message || 'Unable to register vehicle.' });
+    }
+  });
+
+  app.patch('/api/ops/vehicles/:siteId/:vehicleId/status', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const vehicleId = Number(req.params.vehicleId), status = req.body?.status;
+      if (!Number.isSafeInteger(vehicleId) || vehicleId <= 0 || !['active', 'suspended', 'expired'].includes(status)) {
+        res.status(400).json({ error: 'Invalid vehicle status update.' }); return;
+      }
+      const vehicle = await setRegisteredVehicleStatus(req.user!.uid, req.user!.uid, String(req.params.siteId), vehicleId, status);
+      res.json({ vehicle });
+    } catch (error) {
+      console.error('PATCH vehicle status error:', error);
+      res.status(404).json({ error: 'Vehicle not found for this site.' });
+    }
+  });
+
+  app.post('/api/ops/vehicles/:siteId/movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await recordVehicleMovement(req.user!.uid, req.user!.uid, String(req.params.siteId), req.body?.movement ?? {});
+      res.status(result.authorised ? 201 : 200).json(result);
+    } catch (error) {
+      console.error('POST vehicle movement error:', error);
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to record vehicle movement.' });
+    }
+  });
+
+  app.get('/api/ops/vehicles/:siteId/movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const movements = await listVehicleMovements(req.user!.uid, String(req.params.siteId));
+      res.json({ movements });
+    } catch (error) {
+      console.error('GET vehicle movement history error:', error);
+      res.status(404).json({ error: 'Unable to load vehicle movement history.' });
+    }
+  });
+
   app.get('/api/ops/workspace', requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
