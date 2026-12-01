@@ -45,7 +45,7 @@ export const companies = pgTable(
   (table) => [
     uniqueIndex('companies_registration_number_idx')
       .on(table.registrationNumber)
-      .where(sql\`${table.registrationNumber} IS NOT NULL\`),
+      .where(sql`${table.registrationNumber} IS NOT NULL`),
   ]
 );
 
@@ -62,7 +62,10 @@ export const clients = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('clients_company_name_idx').on(table.companyId, table.name)]
+  (table) => [
+    uniqueIndex('clients_company_name_idx').on(table.companyId, table.name),
+    uniqueIndex('clients_id_company_idx').on(table.id, table.companyId),
+  ]
 );
 
 export const companyMemberships = pgTable(
@@ -138,7 +141,7 @@ export const sites = pgTable(
   },
   (table) => [
     uniqueIndex('sites_owner_site_idx').on(table.ownerUid, table.siteId),
-    check('sites_client_requires_company_check', sql\`${table.clientId} IS NULL OR ${table.companyId} IS NOT NULL\`),
+    check('sites_client_requires_company_check', sql`${table.clientId} IS NULL OR ${table.companyId} IS NOT NULL`),
     foreignKey({
       name: 'sites_client_company_fk',
       columns: [table.clientId, table.companyId],
