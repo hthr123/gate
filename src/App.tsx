@@ -1862,8 +1862,8 @@ export default function App() {
             onToggleTheme={handleToggleTheme}
             mobileOpen={mobileMenuOpen}
             onCloseMobile={() => setMobileMenuOpen(false)}
-            operatorName={authUser.displayName}
-            operatorEmail={authUser.email}
+            operatorName={authUser?.displayName}
+            operatorEmail={authUser?.email}
             onSignOut={handleSignOut}
             onSiteVisitorCount={onSiteVisitorCount}
             onOpenCloudSync={() => setCloudSyncModalOpen(true)}
