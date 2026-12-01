@@ -8,6 +8,13 @@
       "when": 1796083200000,
       "tag": "0001_organisation_access_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796083201000,
+      "tag": "0002_armory_persistence",
+      "breakpoints": true
     }
   ]
 }
