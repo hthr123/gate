@@ -71,14 +71,14 @@ export function ManageSitesModal({
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      setMode('edit');
+      setMode(sites.length === 0 ? 'add' : 'edit');
       setEditingSiteId(activeSiteId);
       setSavedNotice(null);
       setVerifyError(null);
       setVerifyResult(null);
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, activeSiteId]);
+  }, [isOpen, activeSiteId, sites.length]);
 
   useEffect(() => {
     if (!isOpen) return;
