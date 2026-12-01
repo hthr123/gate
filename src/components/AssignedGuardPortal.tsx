@@ -16,6 +16,7 @@ interface Props {
   assignedSite: AssignedGuardSite;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
   onSignOut?: () => void;
+  onSwitchSite?: () => void;
 }
 type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[] };
 const makeId = () => 'INC-' + Date.now().toString(36).toUpperCase();
@@ -111,7 +112,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
   return <main className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
     <header className="mx-auto mb-6 flex max-w-3xl items-center justify-between gap-3">
       <div><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Watchpost · Guard</p><h1 className="text-2xl font-bold text-slate-900 dark:text-white">{assignedSite.name}</h1><p className="text-sm text-slate-500">{assignedSite.address}</p></div>
-      <button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button>
+      <div className="flex gap-2">{onSwitchSite && <button type="button" onClick={onSwitchSite} className="rounded-lg border px-3 py-2 text-sm">Switch site</button>}<button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button></div>
     </header>
     <div className="mx-auto max-w-3xl space-y-5">
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
