@@ -12,6 +12,7 @@ function cleanPlate(value: string) {
 }
 
 export async function listRegisteredVehicles(ownerUid: string, siteId: string, search = '') {
+  await assertOwnedSite(ownerUid, siteId);
   const rows = await db.select().from(registeredVehicles).where(and(
     eq(registeredVehicles.ownerUid, ownerUid),
     eq(registeredVehicles.siteId, siteId),
