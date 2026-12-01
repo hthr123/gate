@@ -28,6 +28,7 @@ import { TopBar } from './components/TopBar';
 import { VisitorsView } from './components/VisitorsView';
 import { VehiclesView } from './components/VehiclesView';
 import { GatehouseView } from './components/GatehouseView';
+import { AssignedGatehousePortal, type AssignedGatehouseSite } from './components/AssignedGatehousePortal';
 import {
   INITIAL_ACTIVITY,
   INITIAL_ARMORY_HANDOVERS,
@@ -157,6 +158,7 @@ export default function App() {
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [assignedGatehouseSite, setAssignedGatehouseSite] = useState<AssignedGatehouseSite | null>(null);
   const idTokenRef = useRef<string | null>(null);
 
   const [sites, setSites] = useState<Record<SiteId, SiteConfig>>(initial.sites);
@@ -372,6 +374,10 @@ export default function App() {
         if (cancelled) return;
 
         if (data.empty) {
+          const assignedResponse = await authedFetch('/api/ops/assigned-sites');
+          const assignedData = await assignedResponse.json() as { sites?: Array<AssignedGatehouseSite> };
+          const gatehouseAssignment = (assignedData.sites ?? []).find((site) => site.role === 'gatehouse_operator' || site.role === 'site_supervisor');
+          if (gatehouseAssignment) setAssignedGatehouseSite(gatehouseAssignment);
           // A newly authenticated account must start with an empty real workspace.
           // Demo seed data remains a local prototype experience and is never uploaded
           // automatically into a user's operational database.
@@ -1821,6 +1827,10 @@ export default function App() {
     idTokenRef.current = null;
     void signOut(auth);
   };
+
+  if (assignedGatehouseSite && authUser) {
+    return <AssignedGatehousePortal assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} />;
+  }
 
   return (
     <GoogleMapsProvider
