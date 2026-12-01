@@ -1,4 +1,4 @@
-import type { SiteRole } from './types/organisation.ts';
+import type { SiteRole } from '../types/organisation.ts';
 
 /**
  * Least-privilege action matrix for the future site-scoped operational API.
