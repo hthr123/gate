@@ -21,7 +21,7 @@ interface Props {
 type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[] };
 const makeId = () => 'INC-' + Date.now().toString(36).toUpperCase();
 
-export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Props) {
+export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
   const base = '/api/ops/organisations/' + assignedSite.companyId + '/sites/' + assignedSite.sitePk;
   const [site, setSite] = useState<SiteConfig | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
