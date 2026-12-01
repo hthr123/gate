@@ -33,6 +33,7 @@ import {
   checkOutAssignedVisitor,
   createAssignedPassDown,
   acknowledgeAssignedPassDown,
+  appendAssignedActivity,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
   upsertCheckpointRecord,
@@ -543,6 +544,39 @@ async function startServer() {
       }
       console.error('POST assigned incident error:', error);
       res.status(400).json({ error: 'Unable to create incident.' });
+    }
+  });
+
+
+  // Guards and supervisors can append a constrained activity event to their assigned site.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/activity', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const { type, message } = req.body ?? {};
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !['CHECKIN', 'DISPATCH', 'ALERT'].includes(type) ||
+          typeof message !== 'string' || !message.trim() || message.trim().length > 1000) {
+        res.status(400).json({ error: 'Provide a valid activity type and message.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'activity_append'
+      );
+      await appendAssignedActivity(context.ownerUid, req.user!.uid, context.siteId, {
+        type, message,
+      });
+      res.status(201).json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to append activity at this site.' });
+        return;
+      }
+      console.error('POST assigned activity error:', error);
+      res.status(400).json({ error: 'Unable to append site activity.' });
     }
   });
 
