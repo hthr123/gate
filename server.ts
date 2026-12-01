@@ -6,6 +6,7 @@ import {
   listCompaniesForUser,
   listCurrenciesForCompany,
   updateCompanyCurrencies,
+  listSitesForCompany,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
 import express from 'express';
@@ -126,6 +127,26 @@ async function startServer() {
       }
       console.error('POST /api/organisations error:', error);
       res.status(400).json({ error: 'Unable to create organisation with the supplied details.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/sites', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const sites = await listSitesForCompany(req.user!.uid, companyId);
+      res.json({ sites });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have access')) {
+        res.status(403).json({ error: 'You do not have access to this organisation.' });
+        return;
+      }
+      console.error('GET /api/organisations/:companyId/sites error:', error);
+      res.status(500).json({ error: 'Unable to load company sites.' });
     }
   });
 
