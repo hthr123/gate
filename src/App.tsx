@@ -162,6 +162,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [assignedGatehouseSite, setAssignedGatehouseSite] = useState<AssignedGatehouseSite | null>(null);
   const [assignedGuardSite, setAssignedGuardSite] = useState<AssignedGuardSite | null>(null);
+  const [assignedSiteOptions, setAssignedSiteOptions] = useState<AssignedGatehouseSite[]>([]);
   const idTokenRef = useRef<string | null>(null);
 
   const [sites, setSites] = useState<Record<SiteId, SiteConfig>>(initial.sites);
@@ -379,10 +380,13 @@ export default function App() {
         if (data.empty) {
           const assignedResponse = await authedFetch('/api/ops/assigned-sites');
           const assignedData = await assignedResponse.json() as { sites?: Array<AssignedGatehouseSite> };
-          const gatehouseAssignment = (assignedData.sites ?? []).find((site) => site.role === 'gatehouse_operator');
-          const guardAssignment = (assignedData.sites ?? []).find((site) => site.role === 'guard' || site.role === 'site_supervisor');
-          if (gatehouseAssignment) setAssignedGatehouseSite(gatehouseAssignment);
-          else if (guardAssignment) setAssignedGuardSite(guardAssignment as AssignedGuardSite);
+          const options = assignedData.sites ?? [];
+          setAssignedSiteOptions(options);
+          if (options.length === 1) {
+            const only = options[0];
+            if (only.role === 'gatehouse_operator') setAssignedGatehouseSite(only);
+            else setAssignedGuardSite(only as AssignedGuardSite);
+          }
           // A newly authenticated account must start with an empty real workspace.
           // Demo seed data remains a local prototype experience and is never uploaded
           // automatically into a user's operational database.
@@ -1850,12 +1854,22 @@ export default function App() {
     void signOut(auth);
   };
 
-  if (assignedGatehouseSite && authUser) {
-    return <AssignedGatehousePortal assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} />;
+  const chooseAssignedSite = (site: AssignedGatehouseSite) => {
+    setAssignedGatehouseSite(null); setAssignedGuardSite(null);
+    if (site.role === 'gatehouse_operator') setAssignedGatehouseSite(site);
+    else setAssignedGuardSite(site as AssignedGuardSite);
+  };
+  const switchAssignedSite = () => { setAssignedGatehouseSite(null); setAssignedGuardSite(null); };
+
+  if (authUser && assignedSiteOptions.length > 1 && !assignedGatehouseSite && !assignedGuardSite) {
+    return <main className="min-h-screen bg-slate-50 p-5 dark:bg-slate-950"><section className="mx-auto max-w-xl rounded-2xl border bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Watchpost · Assigned access</p><h1 className="mt-2 text-2xl font-bold">Choose your site</h1><p className="mt-2 text-sm text-slate-500">Select the site you are working at. Your access remains limited to the selected assignment.</p><div className="mt-5 space-y-3">{assignedSiteOptions.map((site) => <button key={site.sitePk} type="button" onClick={() => chooseAssignedSite(site)} className="flex w-full items-center justify-between rounded-xl border p-4 text-left hover:border-blue-500 hover:bg-blue-50 dark:border-slate-700 dark:hover:bg-slate-800"><span><strong className="block">{site.name}</strong><span className="text-sm text-slate-500">{site.address}</span></span><span className="ml-3 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-slate-800">{site.role.replaceAll('_', ' ')}</span></button>)}</div><button type="button" onClick={handleSignOut} className="mt-5 text-sm text-slate-500 underline">Sign out</button></section></main>;
   }
 
+  if (assignedGatehouseSite && authUser) {
+    return <AssignedGatehousePortal assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
+  }
   if (assignedGuardSite && authUser) {
-    return <AssignedGuardPortal assignedSite={assignedGuardSite} authedFetch={authedFetch} onSignOut={handleSignOut} />;
+    return <AssignedGuardPortal assignedSite={assignedGuardSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
   }
 
   return (
