@@ -392,6 +392,10 @@ export default function App() {
 
   // Persist operational state locally as fast client cache
   useEffect(() => {
+    // Keep the local demo cache separate from authenticated operational data.
+    // Authenticated records are persisted through the API, not this shared key.
+    if (authUser) return;
+
     try {
       const payload: PersistedState = {
         sites,
@@ -428,6 +432,7 @@ export default function App() {
     armoryWeapons,
     armoryHandovers,
     isDark,
+    authUser,
   ]);
 
   const handleSelectSite = useCallback(
