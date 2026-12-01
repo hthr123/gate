@@ -9,7 +9,7 @@ interface RegisteredVehicle {
   photographUrl: string | null; status: VehicleStatus; validFrom: string | null; validUntil: string | null;
 }
 interface Movement {
-  id: number; plateNumber: string; direction: 'entry' | 'exit'; decision: 'registered' | 'temporary_approved' | 'denied';
+  id: number; plateNumber: string; direction: 'entry' | 'exit'; decision: 'registered' | 'temporary_approved' | 'denied' | 'exit_recorded';
   driverName: string; visitorName: string | null; hostPerson: string | null; purpose: string | null; occurredAt: string;
 }
 interface Props {
