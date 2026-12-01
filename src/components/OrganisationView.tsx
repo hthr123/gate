@@ -1,0 +1,187 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, Loader2, Plus, RefreshCw } from 'lucide-react';
+import type { SiteConfig } from '../types';
+
+interface CompanyOption {
+  id: number;
+  name: string;
+  legalName?: string | null;
+  registrationNumber?: string | null;
+  defaultCurrency: string;
+  role: string;
+}
+interface ClientOption {
+  id: number;
+  companyId: number;
+  name: string;
+  legalName?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+}
+interface OrganisationViewProps {
+  sites: SiteConfig[];
+  authFetch: (input: string, init?: RequestInit) => Promise<Response>;
+}
+
+const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
+const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50';
+
+export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
+  const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [currency, setCurrency] = useState('USD');
+  const [clientName, setClientName] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedSiteId, setSelectedSiteId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const selectedCompany = useMemo(
+    () => companies.find((company) => String(company.id) === selectedCompanyId),
+    [companies, selectedCompanyId]
+  );
+
+  const loadCompanies = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await authFetch('/api/organisations');
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to load organisations.');
+      const rows = Array.isArray(data.companies) ? data.companies as CompanyOption[] : [];
+      setCompanies(rows);
+      setSelectedCompanyId((current) => current && rows.some((row) => String(row.id) === current) ? current : String(rows[0]?.id ?? ''));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load organisations.');
+    } finally {
+      setBusy(false);
+    }
+  }, [authFetch]);
+
+  useEffect(() => { void loadCompanies(); }, [loadCompanies]);
+
+  const loadClients = useCallback(async () => {
+    if (!selectedCompanyId) { setClients([]); return; }
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/clients`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to load clients.');
+      setClients(Array.isArray(data.clients) ? data.clients as ClientOption[] : []);
+    } catch (err) {
+      setClients([]);
+      setError(err instanceof Error ? err.message : 'Unable to load clients.');
+    }
+  }, [authFetch, selectedCompanyId]);
+
+  useEffect(() => { void loadClients(); }, [loadClients]);
+
+  const submitCompany = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!companyName.trim()) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch('/api/organisations', {
+        method: 'POST',
+        body: JSON.stringify({ name: companyName.trim(), defaultCurrency: currency }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to create company.');
+      setCompanyName('');
+      await loadCompanies();
+      if (data.company?.id) setSelectedCompanyId(String(data.company.id));
+      setNotice('Company created. Your account is its company owner.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create company.');
+    } finally { setBusy(false); }
+  };
+
+  const submitClient = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedCompanyId || !clientName.trim()) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/clients`, {
+        method: 'POST', body: JSON.stringify({ name: clientName.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to create client.');
+      setClientName('');
+      await loadClients();
+      setNotice('Client organisation created.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create client.');
+    } finally { setBusy(false); }
+  };
+
+  const assignSite = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedCompanyId || !selectedClientId || !selectedSiteId) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch(
+        `/api/organisations/${selectedCompanyId}/clients/${selectedClientId}/sites/${encodeURIComponent(selectedSiteId)}`,
+        { method: 'PUT' }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to assign site.');
+      setNotice('Site assigned to the selected client.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to assign site.');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="h-full overflow-y-auto bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
+      <div className="mx-auto max-w-5xl space-y-6">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400"><Building2 className="h-5 w-5" /><span className="text-xs font-bold uppercase tracking-wider">Company administration</span></div>
+            <h1 className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">Organisations</h1>
+            <p className="mt-1 max-w-2xl text-sm text-slate-600 dark:text-slate-400">Manage your security company, its client organisations and the sites you operate for them.</p>
+          </div>
+          <button type="button" onClick={() => void loadCompanies()} disabled={busy} className={buttonClass}><RefreshCw className="h-4 w-4" /> Refresh</button>
+        </header>
+
+        {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</div>}
+        {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">{notice}</div>}
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">Your security companies</h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Your signed-in account only sees companies where it has an active membership.</p>
+            {busy && companies.length === 0 ? <div className="flex items-center gap-2 py-8 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading companies…</div> :
+              companies.length === 0 ? <p className="py-6 text-sm text-slate-500">No company is linked to this account yet. Create your security company to begin.</p> :
+              <div className="mt-4 space-y-2">{companies.map((company) => <button key={company.id} type="button" onClick={() => setSelectedCompanyId(String(company.id))} className={`w-full rounded-lg border p-3 text-left transition-colors ${selectedCompanyId === String(company.id) ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30' : 'border-slate-200 hover:border-slate-300 dark:border-slate-700'}`}><span className="block font-semibold text-slate-900 dark:text-white">{company.name}</span><span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{company.role.replaceAll('_', ' ')} · {company.defaultCurrency}</span></button>)}</div>}
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">Create a company</h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">The account creating the company automatically becomes its owner.</p>
+            <form onSubmit={submitCompany} className="mt-4 space-y-3">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Company name<input className={inputClass + ' mt-1'} value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={160} required placeholder="e.g. Watchpost Security Services" /></label>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Default currency<select className={inputClass + ' mt-1'} value={currency} onChange={(e) => setCurrency(e.target.value)}><option value="USD">USD — US Dollar</option><option value="ZWL">ZWL — Zimbabwe Dollar</option><option value="ZAR">ZAR — South African Rand</option><option value="BWP">BWP — Botswana Pula</option><option value="GBP">GBP — Pound Sterling</option><option value="EUR">EUR — Euro</option></select></label>
+              <button className={buttonClass} disabled={busy || !companyName.trim()}><Plus className="h-4 w-4" /> Create company</button>
+            </form>
+          </section>
+        </div>
+
+        {selectedCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-base font-semibold text-slate-900 dark:text-white">{selectedCompany.name} — clients</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Client organisations are kept within this security company.</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">{clients.length} clients</span></div>
+          <div className="mt-4 grid gap-5 lg:grid-cols-2">
+            <div className="space-y-2">{clients.length === 0 ? <p className="text-sm text-slate-500">No clients have been added yet.</p> : clients.map((client) => <div key={client.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"><div className="font-medium text-slate-900 dark:text-white">{client.name}</div>{client.contactEmail && <div className="mt-1 text-xs text-slate-500">{client.contactEmail}</div>}</div>)}</div>
+            <form onSubmit={submitClient} className="space-y-3 rounded-lg bg-slate-50 p-4 dark:bg-slate-950"><h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Add a client</h3><label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Client name<input className={inputClass + ' mt-1'} value={clientName} onChange={(e) => setClientName(e.target.value)} maxLength={160} required placeholder="e.g. Riverside Shopping Centre" /></label><button className={buttonClass} disabled={busy || !clientName.trim()}><Plus className="h-4 w-4" /> Add client</button></form>
+          </div>
+        </section>}
+
+        {selectedCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">Assign a monitored site</h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Only sites owned by your signed-in account can currently be linked. Company-wide site access is not enabled by this action.</p>
+          {sites.length === 0 ? <p className="mt-4 text-sm text-slate-500">Create or add a site first using Edit Sites in the navigation.</p> : clients.length === 0 ? <p className="mt-4 text-sm text-slate-500">Add a client before assigning sites.</p> : <form onSubmit={assignSite} className="mt-4 grid gap-3 md:grid-cols-3"><label className="text-xs font-medium text-slate-600 dark:text-slate-300">Client<select className={inputClass + ' mt-1'} value={selectedClientId} onChange={(e) => setSelectedClientId(e.target.value)} required><option value="">Choose client</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label><label className="text-xs font-medium text-slate-600 dark:text-slate-300">Site<select className={inputClass + ' mt-1'} value={selectedSiteId} onChange={(e) => setSelectedSiteId(e.target.value)} required><option value="">Choose site</option>{sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label><div className="flex items-end"><button className={buttonClass + ' w-full'} disabled={busy || !selectedClientId || !selectedSiteId}>Assign site</button></div></form>}
+        </section>}
+      </div>
+    </section>
+  );
+}
