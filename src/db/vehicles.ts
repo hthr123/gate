@@ -1,6 +1,6 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, lt, sql } from 'drizzle-orm';
 import { db } from './index.ts';
-import { registeredVehicles, vehicleMovements, sites } from './schema.ts';
+import { registeredVehicles, vehicleMovements, temporaryVehicleAuthorisations, sites } from './schema.ts';
 
 async function assertOwnedSite(ownerUid: string, siteId: string) {
   const [site] = await db.select({ siteId: sites.siteId }).from(sites).where(and(eq(sites.ownerUid, ownerUid), eq(sites.siteId, siteId))).limit(1);
@@ -71,6 +71,59 @@ export async function setRegisteredVehicleStatus(ownerUid: string, actorUid: str
   return vehicle;
 }
 
+export async function createTemporaryVehicleAuthorisation(ownerUid: string, actorUid: string, siteId: string, input: {
+  plateNumber: string; driverName: string; visitorName?: string; hostPerson: string;
+  purpose: string; receptionContactName: string; validUntil: string; entriesAllowed?: number;
+}) {
+  await assertOwnedSite(ownerUid, siteId);
+  const plateNumber = input.plateNumber.trim().toUpperCase();
+  const plateNormalized = cleanPlate(plateNumber);
+  const validUntil = new Date(input.validUntil);
+  const now = new Date();
+  const entriesAllowed = input.entriesAllowed ?? 1;
+  if (!plateNormalized || plateNormalized.length > 24 ||
+      !input.driverName?.trim() || input.driverName.length > 160 ||
+      !input.hostPerson?.trim() || input.hostPerson.length > 160 ||
+      !input.purpose?.trim() || input.purpose.length > 300 ||
+      !input.receptionContactName?.trim() || input.receptionContactName.length > 160 ||
+      (input.visitorName && input.visitorName.length > 160) ||
+      !Number.isSafeInteger(entriesAllowed) || entriesAllowed < 1 || entriesAllowed > 10 ||
+      Number.isNaN(validUntil.getTime()) || validUntil <= now ||
+      validUntil.getTime() > now.getTime() + 48 * 60 * 60 * 1000) {
+    throw new Error('Invalid temporary vehicle authorisation. Validity may not exceed 48 hours.');
+  }
+  const [authorisation] = await db.insert(temporaryVehicleAuthorisations).values({
+    ownerUid, siteId, plateNumber, plateNormalized, driverName: input.driverName.trim(),
+    visitorName: input.visitorName?.trim() || null, hostPerson: input.hostPerson.trim(),
+    purpose: input.purpose.trim(), receptionContactName: input.receptionContactName.trim(),
+    approvalMethod: 'phone', approvedByUid: actorUid, status: 'active',
+    validFrom: now, validUntil, entriesAllowed, entriesUsed: 0,
+  }).returning();
+  return authorisation;
+}
+
+export async function listTemporaryVehicleAuthorisations(ownerUid: string, siteId: string) {
+  await assertOwnedSite(ownerUid, siteId);
+  return db.select().from(temporaryVehicleAuthorisations).where(and(
+    eq(temporaryVehicleAuthorisations.ownerUid, ownerUid),
+    eq(temporaryVehicleAuthorisations.siteId, siteId),
+  )).orderBy(desc(temporaryVehicleAuthorisations.createdAt)).limit(100);
+}
+
+export async function revokeTemporaryVehicleAuthorisation(ownerUid: string, siteId: string, authorisationId: number) {
+  await assertOwnedSite(ownerUid, siteId);
+  const [record] = await db.update(temporaryVehicleAuthorisations).set({
+    status: 'revoked', updatedAt: new Date(),
+  }).where(and(
+    eq(temporaryVehicleAuthorisations.id, authorisationId),
+    eq(temporaryVehicleAuthorisations.ownerUid, ownerUid),
+    eq(temporaryVehicleAuthorisations.siteId, siteId),
+    eq(temporaryVehicleAuthorisations.status, 'active'),
+  )).returning();
+  if (!record) throw new Error('Active temporary authorisation not found.');
+  return record;
+}
+
 export async function recordVehicleMovement(ownerUid: string, actorUid: string, siteId: string, input: {
   plateNumber: string; direction: 'entry' | 'exit'; driverName: string;
   visitorName?: string; hostPerson?: string; purpose?: string; notes?: string;
@@ -85,24 +138,63 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
       (input.purpose && input.purpose.length > 300) ||
       (input.notes && input.notes.length > 1000)) throw new Error('Invalid vehicle movement details.');
 
-  const [vehicle] = await db.select().from(registeredVehicles).where(and(
-    eq(registeredVehicles.ownerUid, ownerUid), eq(registeredVehicles.siteId, siteId),
-    eq(registeredVehicles.plateNormalized, plateNormalized),
-  )).limit(1);
-  const now = new Date();
-  const currentlyValid = !!vehicle && vehicle.status === 'active' &&
-    (!vehicle.validFrom || vehicle.validFrom <= now) &&
-    (!vehicle.validUntil || vehicle.validUntil >= now);
-  const decision = input.direction === 'exit' ? 'exit_recorded' : currentlyValid ? 'registered' : 'denied';
-  const [movement] = await db.insert(vehicleMovements).values({
-    ownerUid, actorUid, siteId, vehicleId: vehicle?.id ?? null,
-    plateNumber: input.plateNumber.trim().toUpperCase(), direction: input.direction,
-    decision, driverName: input.driverName.trim(),
-    visitorName: input.visitorName?.trim() || null, hostPerson: input.hostPerson?.trim() || null,
-    purpose: input.purpose?.trim() || null, occurredAt: now,
-    notes: input.notes?.trim() || null,
-  }).returning();
-  return { movement, vehicle: vehicle ?? null, authorised: input.direction === 'exit' || currentlyValid };
+  return db.transaction(async (tx) => {
+    const [vehicle] = await tx.select().from(registeredVehicles).where(and(
+      eq(registeredVehicles.ownerUid, ownerUid), eq(registeredVehicles.siteId, siteId),
+      eq(registeredVehicles.plateNormalized, plateNormalized),
+    )).limit(1);
+    const now = new Date();
+    const registeredAndValid = !!vehicle && vehicle.status === 'active' &&
+      (!vehicle.validFrom || vehicle.validFrom <= now) &&
+      (!vehicle.validUntil || vehicle.validUntil >= now);
+    let decision: 'registered' | 'temporary_approved' | 'denied' | 'exit_recorded' =
+      input.direction === 'exit' ? 'exit_recorded' : registeredAndValid ? 'registered' : 'denied';
+    let authorisedByUid: string | null = null;
+    let movementNotes = input.notes?.trim() || null;
+    let authorised = input.direction === 'exit' || registeredAndValid;
+
+    if (input.direction === 'entry' && !registeredAndValid) {
+      const [candidate] = await tx.select().from(temporaryVehicleAuthorisations).where(and(
+        eq(temporaryVehicleAuthorisations.ownerUid, ownerUid),
+        eq(temporaryVehicleAuthorisations.siteId, siteId),
+        eq(temporaryVehicleAuthorisations.plateNormalized, plateNormalized),
+        eq(temporaryVehicleAuthorisations.status, 'active'),
+        lte(temporaryVehicleAuthorisations.validFrom, now),
+        gte(temporaryVehicleAuthorisations.validUntil, now),
+        lt(temporaryVehicleAuthorisations.entriesUsed, temporaryVehicleAuthorisations.entriesAllowed),
+      )).orderBy(desc(temporaryVehicleAuthorisations.createdAt)).limit(1);
+
+      if (candidate) {
+        const [claimed] = await tx.update(temporaryVehicleAuthorisations).set({
+          entriesUsed: sql`${temporaryVehicleAuthorisations.entriesUsed} + 1`,
+          updatedAt: now,
+          status: sql`CASE WHEN ${temporaryVehicleAuthorisations.entriesUsed} + 1 >= ${temporaryVehicleAuthorisations.entriesAllowed} THEN 'used' ELSE 'active' END`,
+        }).where(and(
+          eq(temporaryVehicleAuthorisations.id, candidate.id),
+          eq(temporaryVehicleAuthorisations.status, 'active'),
+          lte(temporaryVehicleAuthorisations.validFrom, now),
+          gte(temporaryVehicleAuthorisations.validUntil, now),
+          lt(temporaryVehicleAuthorisations.entriesUsed, temporaryVehicleAuthorisations.entriesAllowed),
+        )).returning();
+        if (claimed) {
+          decision = 'temporary_approved';
+          authorised = true;
+          authorisedByUid = claimed.approvedByUid;
+          movementNotes = [movementNotes, `Reception phone approval recorded by ${claimed.receptionContactName}; temporary authorisation #${claimed.id}.`].filter(Boolean).join(' ');
+        }
+      }
+    }
+
+    const [movement] = await tx.insert(vehicleMovements).values({
+      ownerUid, actorUid, siteId, vehicleId: vehicle?.id ?? null,
+      plateNumber: input.plateNumber.trim().toUpperCase(), direction: input.direction,
+      decision, driverName: input.driverName.trim(),
+      visitorName: input.visitorName?.trim() || null, hostPerson: input.hostPerson?.trim() || null,
+      purpose: input.purpose?.trim() || null, authorisedByUid, occurredAt: now,
+      notes: movementNotes,
+    }).returning();
+    return { movement, vehicle: vehicle ?? null, authorised };
+  });
 }
 
 export async function listVehicleMovements(ownerUid: string, siteId: string) {
