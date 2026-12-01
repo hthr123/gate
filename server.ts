@@ -1129,6 +1129,33 @@ async function startServer() {
     }
   });
 
+  // Owner-scoped checkpoint credential provisioning for legacy owner workspaces.
+  // The service verifies that the checkpoint belongs to this exact owner and site.
+  app.post('/api/ops/checkpoints/:siteId/:checkpointId/credential', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const siteId = String(req.params.siteId || '');
+      const checkpointId = String(req.params.checkpointId || '');
+      if (!siteId.trim() || siteId.length > 160 || !checkpointId.trim() || checkpointId.length > 160) {
+        res.status(400).json({ error: 'Invalid site or checkpoint identifier.' }); return;
+      }
+      const result = await rotateCheckpointCredential(
+        req.user!.uid, req.user!.uid, siteId, checkpointId
+      );
+      res.status(201).json({
+        credential: result.credential,
+        createdAt: result.createdAt.toISOString(),
+        warning: 'This secret is shown once. Program the NFC tag or print its QR label now.',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('Checkpoint not found')) {
+        res.status(404).json({ error: 'Checkpoint not found in your workspace.' }); return;
+      }
+      console.error('POST owner checkpoint credential error:', error);
+      res.status(400).json({ error: 'Unable to provision checkpoint credential.' });
+    }
+  });
+
   // Create incident + photo evidence
   app.post('/api/ops/incidents', requireAuth, async (req: AuthRequest, res) => {
     try {
