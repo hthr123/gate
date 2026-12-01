@@ -62,6 +62,7 @@ export const companyCurrencies = pgTable(
   },
   (table) => [
     uniqueIndex('company_currencies_company_code_idx').on(table.companyId, table.currencyCode),
+    uniqueIndex('company_currencies_one_default_idx').on(table.companyId).where(sql`${table.isDefault} = true`),
   ]
 );
 
