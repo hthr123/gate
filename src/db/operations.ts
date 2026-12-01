@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   activityLogs,
@@ -342,7 +342,9 @@ export async function bootstrapWorkspaceForUser(
         await tx.delete(incidents).where(eq(incidents.ownerUid, uid));
         await tx.delete(checkpoints).where(eq(checkpoints.ownerUid, uid));
         await tx.delete(guards).where(eq(guards.ownerUid, uid));
-        await tx.delete(sites).where(eq(sites.ownerUid, uid));
+        // Preserve sites already linked to a company. A workspace restore must
+        // not silently detach client/company ownership or cascade site assignments.
+        await tx.delete(sites).where(and(eq(sites.ownerUid, uid), isNull(sites.companyId)));
       } else {
         const existing = await tx
           .select({ pk: sites.pk })
