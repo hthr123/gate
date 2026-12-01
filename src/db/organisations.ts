@@ -448,7 +448,7 @@ export async function assignUserToCompanySite(
   companyId: number,
   sitePk: number,
   targetUid: string,
-  role: 'site_supervisor' | 'guard'
+  role: 'site_supervisor' | 'guard' | 'gatehouse_operator'
 ) {
   if (
     !Number.isSafeInteger(companyId) || companyId <= 0 ||
@@ -567,7 +567,7 @@ export async function revokeCompanySiteAssignment(
       action: 'revoked',
       actorUid,
       targetUid: belongsToCompany.targetUid,
-      role: belongsToCompany.role as 'site_supervisor' | 'guard',
+      role: belongsToCompany.role as 'site_supervisor' | 'guard' | 'gatehouse_operator',
     });
     return revoked;
   });
