@@ -1,3 +1,9 @@
+import {
+  createClientForCompany,
+  createCompanyForUser,
+  listClientsForCompany,
+  listCompaniesForUser,
+} from './src/db/organisations.ts';
 import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
