@@ -17,7 +17,7 @@ interface Props {
   onSignOut?: () => void;
   onSwitchSite?: () => void;
 }
-export function AssignedGatehousePortal({ assignedSite, authedFetch, onSignOut }: Props) {
+export function AssignedGatehousePortal({ assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
   const [visitors, setVisitors] = useState<VisitorRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
