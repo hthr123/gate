@@ -1005,8 +1005,32 @@ export async function upsertPassDownLogRecord(uid: string, record: PassDownLogRe
 
 
 export async function upsertArmoryWeaponRecord(uid: string, weapon: ArmoryWeaponRecord) {
+  if (
+    !weapon.id?.trim() || weapon.id.length > 160 ||
+    !weapon.siteId?.trim() || weapon.siteId.length > 160 ||
+    !weapon.weaponType?.trim() || weapon.weaponType.length > 120 ||
+    !weapon.serialNumber?.trim() || weapon.serialNumber.length > 120 ||
+    !Number.isSafeInteger(weapon.ammunitionRounds) || weapon.ammunitionRounds < 0 || weapon.ammunitionRounds > 10000 ||
+    !Number.isSafeInteger(weapon.magazineCount) || weapon.magazineCount < 0 || weapon.magazineCount > 100 ||
+    !['PRISTINE', 'GOOD', 'CLEANING_REQUIRED', 'MAINTENANCE_FLAGGED'].includes(weapon.condition) ||
+    !['IN_ARMORY', 'ISSUED'].includes(weapon.status) ||
+    typeof weapon.ballisticsVerified !== 'boolean'
+  ) throw new Error('Invalid armory weapon details.');
+
   try {
     await assertOwnedSite(uid, weapon.siteId);
+    if (weapon.status === 'ISSUED') {
+      if (!weapon.assignedGuardId?.trim()) throw new Error('An issued weapon must be assigned to a guard.');
+      const [assignedGuard] = await db.select({ guardId: guards.guardId })
+        .from(guards)
+        .where(and(
+          eq(guards.ownerUid, uid),
+          eq(guards.siteId, weapon.siteId),
+          eq(guards.guardId, weapon.assignedGuardId),
+        ))
+        .limit(1);
+      if (!assignedGuard) throw new Error('The assigned guard does not belong to this site.');
+    }
     await db.insert(armoryWeapons).values({
       ownerUid: uid, weaponId: weapon.id, siteId: weapon.siteId,
       weaponType: weapon.weaponType, serialNumber: weapon.serialNumber,
