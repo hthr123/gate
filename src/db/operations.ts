@@ -737,8 +737,8 @@ export async function bootstrapWorkspaceForUser(
           ownerUid: uid, visitorId: v.id, siteId: v.siteId,
           visitorName: v.visitorName, company: v.company, purpose: v.purpose,
           vehiclePlate: v.vehiclePlate ?? null, badgeNumber: v.badgeNumber,
-          hostPerson: v.hostPerson, receptionContactName: v.receptionContactName ?? undefined,
-         receptionConfirmedAt: v.receptionConfirmedAt?.toISOString(), checkedInAt: v.checkedInAt,
+          hostPerson: v.hostPerson, receptionContactName: v.receptionContactName ?? null,
+          receptionConfirmedAt: v.receptionConfirmedAt ? new Date(v.receptionConfirmedAt) : null, checkedInAt: v.checkedInAt,
           checkedOutAt: v.checkedOutAt ?? null, status: v.status, notes: v.notes ?? null,
         }))).onConflictDoNothing();
       }
