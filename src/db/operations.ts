@@ -32,6 +32,39 @@ import type {
   SiteMapsBriefing,
 } from '../types.ts';
 
+async function assertOwnedSite(uid: string, siteId: string): Promise<void> {
+  if (!uid || !siteId) {
+    throw new Error('A valid authenticated user and site are required.');
+  }
+  const [site] = await db
+    .select({ pk: sites.pk })
+    .from(sites)
+    .where(and(eq(sites.ownerUid, uid), eq(sites.siteId, siteId)))
+    .limit(1);
+  if (!site) {
+    throw new Error('Site not found or access denied.');
+  }
+}
+
+function assertPayloadSiteReferences(payload: WorkspacePayload): void {
+  const siteIds = new Set(Object.values(payload.sites).map((site) => site.id));
+  const records = [
+    ...payload.guards,
+    ...payload.checkpoints,
+    ...payload.incidents,
+    ...payload.sensors,
+    ...payload.pushAlerts,
+    ...payload.shifts,
+    ...payload.activity,
+  ];
+  if (records.some((record) => !siteIds.has(record.siteId))) {
+    throw new Error('Workspace contains records referencing an unknown site.');
+  }
+  if (payload.briefings && Object.keys(payload.briefings).some((siteId) => !siteIds.has(siteId))) {
+    throw new Error('Workspace contains a briefing referencing an unknown site.');
+  }
+}
+
 export interface WorkspacePayload {
   sites: Record<SiteId, SiteConfig>;
   guards: Guard[];
@@ -234,6 +267,7 @@ export async function bootstrapWorkspaceForUser(
   reset = false
 ) {
   try {
+    assertPayloadSiteReferences(payload);
     await db.transaction(async (tx) => {
       if (reset) {
         await tx.delete(activityLogs).where(eq(activityLogs.ownerUid, uid));
@@ -485,6 +519,7 @@ export async function upsertSiteRecord(uid: string, site: SiteConfig) {
 
 export async function upsertGuardRecord(uid: string, guard: Guard) {
   try {
+    await assertOwnedSite(uid, guard.siteId);
     await db
       .insert(guards)
       .values({
@@ -530,6 +565,7 @@ export async function upsertGuardRecord(uid: string, guard: Guard) {
 
 export async function upsertCheckpointRecord(uid: string, cp: Checkpoint) {
   try {
+    await assertOwnedSite(uid, cp.siteId);
     await db
       .insert(checkpoints)
       .values({
@@ -563,6 +599,7 @@ export async function upsertCheckpointRecord(uid: string, cp: Checkpoint) {
 
 export async function insertIncidentRecord(uid: string, inc: Incident) {
   try {
+    await assertOwnedSite(uid, inc.siteId);
     await db
       .insert(incidents)
       .values({
@@ -603,6 +640,13 @@ export async function updateIncidentRecordStatus(
   resolutionNote?: string
 ) {
   try {
+    const [existingIncident] = await db
+      .select({ siteId: incidents.siteId })
+      .from(incidents)
+      .where(and(eq(incidents.ownerUid, uid), eq(incidents.incidentId, incidentId)))
+      .limit(1);
+    if (!existingIncident) throw new Error('Incident not found or access denied.');
+    await assertOwnedSite(uid, existingIncident.siteId);
     await db
       .update(incidents)
       .set({
@@ -621,6 +665,7 @@ export async function updateIncidentRecordStatus(
 
 export async function upsertSensorRecord(uid: string, sensor: SensorNode) {
   try {
+    await assertOwnedSite(uid, sensor.siteId);
     await db
       .insert(sensors)
       .values({
@@ -649,6 +694,7 @@ export async function upsertSensorRecord(uid: string, sensor: SensorNode) {
 
 export async function upsertPushAlertRecord(uid: string, alert: PushAlert) {
   try {
+    await assertOwnedSite(uid, alert.siteId);
     await db
       .insert(pushAlerts)
       .values({
@@ -685,6 +731,7 @@ export async function upsertPushAlertRecord(uid: string, alert: PushAlert) {
 
 export async function upsertShiftRecord(uid: string, shift: ShiftAssignment) {
   try {
+    await assertOwnedSite(uid, shift.siteId);
     await db
       .insert(shifts)
       .values({
@@ -716,6 +763,7 @@ export async function insertActivityLogRecord(
   entry: ActivityLogEntry
 ) {
   try {
+    await assertOwnedSite(uid, entry.siteId);
     await db
       .insert(activityLogs)
       .values({
@@ -748,6 +796,7 @@ export async function saveMapsBriefingRecord(
   }
 ) {
   try {
+    await assertOwnedSite(uid, briefing.siteId);
     const rows = await db
       .insert(mapsBriefings)
       .values({
