@@ -276,6 +276,14 @@ export default function App() {
       unsubBriefings = undefined;
 
       setAuthReady(false);
+
+      if (!user) {
+        idTokenRef.current = null;
+        setAuthUser(null);
+        setAuthReady(true);
+        return;
+      }
+
       setAuthUser(user);
       setIsSimulating(false);
 
@@ -297,13 +305,6 @@ export default function App() {
       setArmoryWeapons([]);
       setArmoryHandovers([]);
       setSiteBriefings({});
-
-      if (!user) {
-        idTokenRef.current = null;
-        setAuthUser(null);
-        setAuthReady(true);
-        return;
-      }
 
       try {
         idTokenRef.current = await user.getIdToken();
