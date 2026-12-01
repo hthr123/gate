@@ -91,7 +91,9 @@ async function testConnection() {
   }
 }
 
-void testConnection();
+if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+  void testConnection();
+}
 
 export interface UserWorkspacePrefs {
   uid: string;
