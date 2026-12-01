@@ -88,7 +88,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [memberRole, setMemberRole] = useState('area_manager');
   const [assignmentEmail, setAssignmentEmail] = useState('');
   const [assignmentSitePk, setAssignmentSitePk] = useState('');
-  const [assignmentRole, setAssignmentRole] = useState<'site_supervisor' | 'guard'>('guard');
+  const [assignmentRole, setAssignmentRole] = useState<'site_supervisor' | 'guard' | 'gatehouse_operator'>('guard');
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [companyLegalName, setCompanyLegalName] = useState('');
