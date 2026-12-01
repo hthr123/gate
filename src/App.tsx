@@ -1869,6 +1869,7 @@ export default function App() {
                   onManualScanCheckpoint={handleManualScanCheckpoint}
                   onTriggerSampleOverdue={handleTriggerSampleOverdue}
                   onTriggerSampleBreach={handleTriggerSampleBreach}
+                  showDemoControls={!authUser}
                   onFetchSiteBriefing={handleFetchSiteBriefing}
                   onSaveSiteLocation={handleSaveActiveSiteLocation}
                 />
