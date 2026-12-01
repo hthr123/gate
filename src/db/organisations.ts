@@ -6,6 +6,8 @@ import {
   companyMemberships,
   companyCurrencies,
   sites,
+  siteAssignments,
+  users,
 } from './schema.ts';
 
 const COMPANY_ADMIN_ROLES = ['company_owner', 'system_admin', 'operations_manager'] as const;
@@ -352,4 +354,141 @@ export async function listSitesForCompany(userUid: string, companyId: number) {
   }).from(sites)
     .leftJoin(clients, eq(sites.clientId, clients.id))
     .where(eq(sites.companyId, companyId));
+}
+
+
+/**
+ * Lists site-level assignments for a company. This is administrative metadata only:
+ * operational workspace access remains owner-scoped until every operational route
+ * is migrated to the shared-site authorization model.
+ */
+export async function listSiteAssignmentsForCompany(userUid: string, companyId: number) {
+  const [membership] = await db
+    .select({ id: companyMemberships.id })
+    .from(companyMemberships)
+    .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+    .where(and(
+      eq(companies.status, 'active'),
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.userUid, userUid),
+      eq(companyMemberships.status, 'active'),
+      inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+    ))
+    .limit(1);
+  if (!membership) throw new Error('You do not have permission to manage site assignments.');
+
+  return db.select({
+    id: siteAssignments.id,
+    siteId: sites.siteId,
+    siteName: sites.name,
+    userUid: users.uid,
+    email: users.email,
+    displayName: users.displayName,
+    role: siteAssignments.role,
+    status: siteAssignments.status,
+    assignedAt: siteAssignments.assignedAt,
+    updatedAt: siteAssignments.updatedAt,
+  })
+    .from(siteAssignments)
+    .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
+    .innerJoin(users, eq(siteAssignments.userUid, users.uid))
+    .where(eq(sites.companyId, companyId));
+}
+
+/**
+ * Creates or reactivates a site assignment for an existing, verified application user.
+ * This does not yet grant operational data access; all /api/ops routes remain owner-scoped.
+ */
+export async function assignUserToCompanySite(
+  actorUid: string,
+  companyId: number,
+  siteId: string,
+  targetUid: string,
+  role: 'site_supervisor' | 'guard'
+) {
+  if (
+    !Number.isSafeInteger(companyId) || companyId <= 0 ||
+    !siteId.trim() || siteId.length > 160 || !targetUid ||
+    !['site_supervisor', 'guard'].includes(role)
+  ) throw new Error('Invalid site assignment details.');
+
+  return db.transaction(async (tx) => {
+    const [membership] = await tx.select({ id: companyMemberships.id })
+      .from(companyMemberships)
+      .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+      .where(and(
+        eq(companyMemberships.companyId, companyId),
+        eq(companyMemberships.userUid, actorUid),
+        eq(companyMemberships.status, 'active'),
+        eq(companies.status, 'active'),
+        inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+      )).limit(1);
+    if (!membership) throw new Error('You do not have permission to manage site assignments.');
+
+    const [site] = await tx.select({ pk: sites.pk })
+      .from(sites)
+      .where(and(
+        eq(sites.companyId, companyId),
+        eq(sites.siteId, siteId.trim()),
+      )).limit(1);
+    if (!site) throw new Error('Site not found in this company.');
+
+    const [target] = await tx.select({ uid: users.uid })
+      .from(users).where(eq(users.uid, targetUid)).limit(1);
+    if (!target) throw new Error('The selected user does not have an application account.');
+
+    const [assignment] = await tx.insert(siteAssignments).values({
+      sitePk: site.pk,
+      userUid: targetUid,
+      role,
+      status: 'active',
+      updatedAt: new Date(),
+    }).onConflictDoUpdate({
+      target: [siteAssignments.sitePk, siteAssignments.userUid],
+      set: { role, status: 'active', updatedAt: new Date() },
+    }).returning();
+    return assignment;
+  });
+}
+
+/** Revokes an assignment without deleting its audit/history row. */
+export async function revokeCompanySiteAssignment(
+  actorUid: string,
+  companyId: number,
+  assignmentId: number
+) {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+      !Number.isSafeInteger(assignmentId) || assignmentId <= 0) {
+    throw new Error('Invalid site assignment details.');
+  }
+  const [membership] = await db.select({ id: companyMemberships.id })
+    .from(companyMemberships)
+    .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
+    .where(and(
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.userUid, actorUid),
+      eq(companyMemberships.status, 'active'),
+      eq(companies.status, 'active'),
+      inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+    )).limit(1);
+  if (!membership) throw new Error('You do not have permission to manage site assignments.');
+
+  const [revoked] = await db.update(siteAssignments)
+    .set({ status: 'revoked', updatedAt: new Date() })
+    .where(and(
+      eq(siteAssignments.id, assignmentId),
+      eq(siteAssignments.status, 'active'),
+    ))
+    .returning({ id: siteAssignments.id });
+  if (!revoked) throw new Error('Site assignment not found or already revoked.');
+
+  const [belongsToCompany] = await db.select({ id: siteAssignments.id })
+    .from(siteAssignments)
+    .innerJoin(sites, eq(siteAssignments.sitePk, sites.pk))
+    .where(and(
+      eq(siteAssignments.id, assignmentId),
+      eq(sites.companyId, companyId),
+    )).limit(1);
+  if (!belongsToCompany) throw new Error('Site assignment not found in this company.');
+  return revoked;
 }
