@@ -2,29 +2,49 @@
 
 ## Vehicle register
 
-The vehicle register is site-scoped and stores the registration plate, make, model, colour, registered owner, organisation, authorised driver names, optional photograph URL, status, validity window and administrative notes. Registration numbers are normalised for matching (case-insensitive; spaces and hyphens ignored).
+The vehicle register is scoped to an individual site and stores the registration plate, make, model, colour, registered owner, organisation, authorised driver names, optional photograph URL, status, validity window and administrative notes. Registration numbers are normalised for matching (case-insensitive; spaces and hyphens ignored).
 
-Vehicle registration and suspension are supervisor-only. Guards assigned to the site can search the register and record gate movements. Each movement is retained as a separate event with the authenticated actor, direction, driver, decision and timestamp.
+Authenticated workspace owners can administer vehicles in their own sites. Assigned-site access uses the immutable site primary key and company context: guards can search the register and record gate movements; site supervisors can register, suspend and reactivate vehicles and record temporary approvals. Every gate movement is retained as a separate event with actor, direction, driver, decision and timestamp.
+
+## Gate workflow
+
+- Search the number plate on arrival.
+- If the vehicle is active and within its validity dates, record the driver and purpose.
+- If it is unknown, suspended or expired, do not automatically admit it.
+- Call reception. After reception confirms the visit, an authorised supervisor records the receptionist's name and the details of a temporary approval.
+- A temporary approval is valid for no more than 48 hours and defaults to one entry. It is consumed atomically when the vehicle enters, so concurrent gate checks cannot both use a one-entry approval.
+- Exits are always recorded, even for unknown or suspended vehicles, so the system does not prevent vehicles from leaving.
+- A registered vehicle is not proof that every driver is authorised; guards must still verify the driver and purpose.
 
 ## API
 
-All routes require Firebase authentication and resolve the caller's active assignment against the immutable site primary key and company.
+### Owner workspace routes
 
-- `GET /api/ops/organisations/:companyId/sites/:sitePk/vehicles?search=` — search the site register (up to 500 records).
-- `POST /api/ops/organisations/:companyId/sites/:sitePk/vehicles` — supervisor registers a vehicle using `{ "vehicle": { "plateNumber", "make", "model", "colour", "registeredOwner", "organisation?", "authorisedDrivers?", "photographUrl?", "validFrom?", "validUntil?", "notes?" } }`.
-- `PATCH /api/ops/organisations/:companyId/sites/:sitePk/vehicles/:vehicleId/status` — supervisor activates, suspends or expires a record.
-- `POST /api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements` — gate guard records an entry/exit using `{ "movement": { "plateNumber", "direction", "driverName", "visitorName?", "hostPerson?", "purpose?", "notes?" } }`.
-- `GET /api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements` — latest 300 movement events.
+These routes require Firebase authentication and constrain every operation to a site owned by the authenticated user.
 
-The movement endpoint records unknown, suspended and out-of-validity vehicles as denied unless a matching active temporary authorisation exists. Exits are always recorded so vehicles can leave even when their registration is unknown or suspended. Temporary approvals are consumed atomically on entry, preventing two concurrent gate checks from using the same one-entry approval. A registered vehicle is not a substitute for verifying the driver or the purpose of the visit.
-
-## Deliberate limitations of this first backend phase
-
-- Photograph storage is represented by an optional HTTPS URL; a secure object-storage upload flow has not yet been implemented.
-- Reception approval and time-limited temporary vehicle authorisations are not yet implemented. Unknown vehicles remain denied until a separately authorised workflow exists.
-- Gate tablet user interface, plate OCR, camera integration, automatic number-plate recognition and offline movement synchronisation are not yet implemented.
-- The migration is additive and has not been applied to any database.
-
+- `GET /api/ops/vehicles/:siteId?search=` — search the site register.
+- `POST /api/ops/vehicles/:siteId` — register a vehicle using `{ "vehicle": { "plateNumber", "make", "model", "colour", "registeredOwner", "organisation?", "authorisedDrivers?", "photographUrl?", "validFrom?", "validUntil?", "notes?" } }`.
+- `PATCH /api/ops/vehicles/:siteId/:vehicleId/status` — activate, suspend or expire a record.
+- `POST /api/ops/vehicles/:siteId/movements` and `GET /api/ops/vehicles/:siteId/movements` — record and list gate movements.
 - `GET /api/ops/vehicles/:siteId/temporary-authorisations` — list recent temporary approvals.
-- `POST /api/ops/vehicles/:siteId/temporary-authorisations` — record a phone-confirmed temporary approval. The approval expires within 48 hours and defaults to one entry.
+- `POST /api/ops/vehicles/:siteId/temporary-authorisations` — record a phone-confirmed approval using `{ "authorisation": { "plateNumber", "driverName", "hostPerson", "purpose", "receptionContactName", "validUntil", "visitorName?", "entriesAllowed?" } }`.
 - `DELETE /api/ops/vehicles/:siteId/temporary-authorisations/:authorisationId` — revoke an unused active approval.
+
+### Assigned-site routes
+
+All assigned-site routes require Firebase authentication and resolve the caller's active assignment against the immutable site primary key and company.
+
+- `GET /api/ops/organisations/:companyId/sites/:sitePk/vehicles?search=` — search the site register.
+- `POST /api/ops/organisations/:companyId/sites/:sitePk/vehicles` — supervisor registers a vehicle.
+- `PATCH /api/ops/organisations/:companyId/sites/:sitePk/vehicles/:vehicleId/status` — supervisor changes status.
+- `POST /api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements` and `GET /api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements` — gate movement records.
+- `GET /api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations` — list approvals.
+- `POST /api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations` and `DELETE /api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations/:authorisationId` — supervisor records or revokes phone-confirmed approvals.
+
+## Deliberate limitations
+
+- Photograph storage is represented by an optional HTTPS URL; secure object-storage upload and direct camera capture are not yet implemented.
+- Temporary approval is currently recorded by an authenticated owner or site supervisor after a telephone confirmation. The receptionist's name, approving user, method, expiry and one-entry limit are retained. A separate receptionist login and digital approval inbox are not yet implemented.
+- The public demo preview is read-only for vehicle operations because no operational database is connected.
+- Plate OCR, automatic number-plate recognition and offline movement synchronisation are not yet implemented.
+- The migrations are additive and have not been applied to any database.
