@@ -1040,7 +1040,23 @@ export async function upsertArmoryWeaponRecord(uid: string, weapon: ArmoryWeapon
         ))
         .limit(1);
       if (!assignedGuard) throw new Error('The assigned guard does not belong to this site.');
+    } else if (weapon.assignedGuardId) {
+      throw new Error('Weapons stored in the armory cannot remain assigned to a guard.');
     }
+
+    const [existingWeapon] = await db.select({
+      ballisticsVerified: armoryWeapons.ballisticsVerified,
+    }).from(armoryWeapons).where(and(
+      eq(armoryWeapons.ownerUid, uid),
+      eq(armoryWeapons.weaponId, weapon.id),
+    )).limit(1);
+    if (weapon.ballisticsVerified && !existingWeapon?.ballisticsVerified) {
+      throw new Error('Ballistics verification cannot be self-certified through inventory updates.');
+    }
+    if (existingWeapon && existingWeapon.ballisticsVerified !== weapon.ballisticsVerified) {
+      throw new Error('Ballistics verification status requires a separate authorised audit action.');
+    }
+
     await db.insert(armoryWeapons).values({
       ownerUid: uid, weaponId: weapon.id, siteId: weapon.siteId,
       weaponType: weapon.weaponType, serialNumber: weapon.serialNumber,
