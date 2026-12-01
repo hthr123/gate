@@ -186,14 +186,16 @@ export function CheckpointsView({
                         >
                           <span>Scan QR</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onManualScanCheckpoint(cp.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Quick Scan</span>
-                        </button>
+                        {demoMode && (
+                          <button
+                            type="button"
+                            onClick={() => onManualScanCheckpoint(cp.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Demo Quick Scan</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
