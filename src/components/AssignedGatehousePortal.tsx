@@ -14,8 +14,9 @@ export interface AssignedGatehouseSite {
 interface Props {
   assignedSite: AssignedGatehouseSite;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  onSignOut?: () => void;
 }
-export function AssignedGatehousePortal({ assignedSite, authedFetch }: Props) {
+export function AssignedGatehousePortal({ assignedSite, authedFetch, onSignOut }: Props) {
   const [visitors, setVisitors] = useState<VisitorRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -87,7 +88,7 @@ export function AssignedGatehousePortal({ assignedSite, authedFetch }: Props) {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{assignedSite.name}</h1>
           <p className="text-sm text-slate-500">{assignedSite.address}</p>
         </div>
-        <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">Gatehouse access</span>
+        <div className="flex items-center gap-3"><span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">Gatehouse access</span>{onSignOut && <button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm">Sign out</button>}</div>
       </header>
       {error && <div role="alert" className="mx-auto mb-4 max-w-5xl rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
       <div className="mx-auto max-w-5xl">
