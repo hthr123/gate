@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CarFront, CheckCircle2, Clock, DoorOpen, LogIn, LogOut, PhoneCall, Search, UserRoundPlus, Users } from 'lucide-react';
+import { CarFront, CheckCircle2, DoorOpen, LogIn, LogOut, PhoneCall, Search, UserRoundPlus, Users } from 'lucide-react';
 import type { SiteConfig, VisitorPurpose, VisitorRecord } from '../types';
 
 interface GateVehicle {
