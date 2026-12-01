@@ -1703,13 +1703,6 @@ export default function App() {
     setSelectedGuardId('g-1');
     setSelectedCheckpointId(null);
 
-    void authedFetch('/api/ops/bootstrap', {
-      method: 'POST',
-      body: JSON.stringify({ workspace: defaults, reset: true }),
-    }).catch(console.error);
-    void saveUserWorkspacePrefs(authUser.uid, {
-      activeSiteId: defaults.activeSiteId,
-    }).catch(console.error);
   };
 
   const handleToggleTheme = () => {
