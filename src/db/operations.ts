@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from './index.ts';
 import {
@@ -476,6 +476,58 @@ export async function createAssignedIncidentRecord(
       callsign: actorUid.slice(0, 12),
       type: 'INCIDENT',
       message: `Incident reported: ${incident.title.trim()}.`,
+    });
+  });
+}
+
+
+/**
+ * Resolve an incident for an assigned site supervisor. Only the incident's
+ * status, resolution note and update timestamp can change; the update is
+ * conditional on an unresolved state and is paired transactionally with audit.
+ */
+export async function resolveAssignedIncident(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  incidentId: string,
+  resolutionNote: string
+): Promise<void> {
+  const note = typeof resolutionNote === 'string' ? resolutionNote.trim() : '';
+  if (!ownerUid || !actorUid || !siteId || !incidentId ||
+      incidentId.length > 160 || !note || note.length > 4000) {
+    throw new Error('A valid incident and resolution note are required.');
+  }
+
+  await db.transaction(async (tx) => {
+    const [updated] = await tx.update(incidents)
+      .set({
+        status: 'RESOLVED',
+        resolutionNote: note,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(incidents.ownerUid, ownerUid),
+        eq(incidents.siteId, siteId),
+        eq(incidents.incidentId, incidentId),
+        or(eq(incidents.status, 'OPEN'), eq(incidents.status, 'INVESTIGATING')),
+      ))
+      .returning({ incidentId: incidents.incidentId, title: incidents.title });
+
+    if (!updated) {
+      throw new Error('Unresolved incident not found at this assigned site.');
+    }
+
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId,
+      timestamp: new Date().toISOString(),
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'INCIDENT',
+      message: `Incident resolved: ${updated.title}. Resolution: ${note}`,
     });
   });
 }
