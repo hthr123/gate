@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckpointCredentialModal } from './CheckpointCredentialModal';
 import { CheckCircle2, Search } from 'lucide-react';
-import type { Checkpoint, CheckpointStatus, SiteConfig } from '../types';
+import { CheckpointStatus, type Checkpoint, type SiteConfig } from '../types';
 import {
   formatRelativeTime,
   getCheckpointStatusMeta,
