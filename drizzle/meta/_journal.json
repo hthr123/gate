@@ -71,6 +71,13 @@
       "when": 1796083209000,
       "tag": "0010_vehicle_driver_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796083210000,
+      "tag": "0011_visitor_reception_confirmation",
+      "breakpoints": true
     }
   ]
 }
