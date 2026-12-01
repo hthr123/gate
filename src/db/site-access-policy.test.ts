@@ -60,3 +60,8 @@ test('incident resolution is supervisor-only', () => {
   assert.equal(canPerformSiteAction('guard', 'incident_resolve'), false);
   assert.equal(canPerformSiteAction('site_supervisor', 'incident_resolve'), true);
 });
+
+test('sensor management is supervisor-only', () => {
+  assert.equal(canPerformSiteAction('guard', 'sensor_manage'), false);
+  assert.equal(canPerformSiteAction('site_supervisor', 'sensor_manage'), true);
+});
