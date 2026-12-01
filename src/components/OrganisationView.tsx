@@ -11,6 +11,7 @@ interface CompanyOption {
   role: string;
 }
 interface CompanySiteOption {
+  sitePk: number;
   siteId: string;
   name: string;
   address: string;
@@ -27,6 +28,7 @@ interface ClientOption {
 }
 interface SiteAssignmentOption {
   id: number;
+  sitePk: number;
   siteId: string;
   siteName: string;
   userUid: string;
@@ -71,6 +73,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [siteAssignments, setSiteAssignments] = useState<SiteAssignmentOption[]>([]);
   const [siteAssignmentEvents, setSiteAssignmentEvents] = useState<SiteAssignmentEventOption[]>([]);
   const [assignmentEmail, setAssignmentEmail] = useState('');
+  const [assignmentSitePk, setAssignmentSitePk] = useState('');
   const [assignmentRole, setAssignmentRole] = useState<'site_supervisor' | 'guard'>('guard');
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
@@ -176,11 +179,11 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
 
   const submitSiteAssignment = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selectedCompanyId || !selectedSiteId || !assignmentEmail.trim()) return;
+    if (!selectedCompanyId || !assignmentSitePk || !assignmentEmail.trim()) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       const response = await authFetch(
-        `/api/organisations/${selectedCompanyId}/sites/${encodeURIComponent(selectedSiteId)}/assignments`,
+        `/api/organisations/${selectedCompanyId}/sites/${encodeURIComponent(assignmentSitePk)}/assignments`,
         { method: 'POST', body: JSON.stringify({ email: assignmentEmail.trim(), role: assignmentRole }) }
       );
       const data = await response.json();
@@ -454,9 +457,9 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
                 <input type="email" className={inputClass + ' mt-1'} value={assignmentEmail} onChange={(e) => setAssignmentEmail(e.target.value)} required placeholder="guard@example.com" />
               </label>
               <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Site
-                <select className={inputClass + ' mt-1'} value={selectedSiteId} onChange={(e) => setSelectedSiteId(e.target.value)} required>
+                <select className={inputClass + ' mt-1'} value={assignmentSitePk} onChange={(e) => setAssignmentSitePk(e.target.value)} required>
                   <option value="">Choose site</option>
-                  {companySites.map((site) => <option key={site.siteId} value={site.siteId}>{site.name}</option>)}
+                  {companySites.map((site) => <option key={site.sitePk} value={String(site.sitePk)}>{site.name}</option>)}
                 </select>
               </label>
               <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Role
@@ -465,7 +468,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
                   <option value="site_supervisor">Site supervisor</option>
                 </select>
               </label>
-              <div className="flex items-end"><button className={buttonClass} disabled={busy || !selectedSiteId || !assignmentEmail.trim()}><Plus className="h-4 w-4" /> Assign</button></div>
+              <div className="flex items-end"><button className={buttonClass} disabled={busy || !assignmentSitePk || !assignmentEmail.trim()}><Plus className="h-4 w-4" /> Assign</button></div>
             </form>
             <div className="mt-4 space-y-2">
               {siteAssignments.length === 0 ? <p className="text-sm text-slate-500">No site team assignments have been recorded.</p> : siteAssignments.map((assignment) => (
