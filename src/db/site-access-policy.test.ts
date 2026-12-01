@@ -20,7 +20,8 @@ const allActions: SiteOperationalAction[] = [
   'pass_down_acknowledge',
   'armory_manage',
   'maps_briefing_manage',
-  'vehicle_gate',
+  'vehicle_lookup',
+  'vehicle_entry',
   'vehicle_manage',
   'gatehouse_view',
 ];
@@ -39,11 +40,8 @@ test('guards receive only field-operational actions', () => {
     'view_site_workspace',
     'checkpoint_scan',
     'incident_create',
-    'visitor_check_in',
-    'visitor_check_out',
     'pass_down_create',
     'activity_append',
-    'vehicle_gate',
   ]);
   for (const action of allActions) {
     assert.equal(canPerformSiteAction('guard', action), allowed.has(action), action);
@@ -51,13 +49,13 @@ test('guards receive only field-operational actions', () => {
 });
 
 test('gatehouse operators receive only gatehouse visitor and vehicle-entry actions', () => {
-  const allowed = new Set<SiteOperationalAction>(['gatehouse_view', 'visitor_check_in', 'visitor_check_out', 'vehicle_gate']);
+  const allowed = new Set<SiteOperationalAction>(['gatehouse_view', 'visitor_check_in', 'visitor_check_out', 'vehicle_lookup', 'vehicle_entry']);
   for (const action of allActions) {
     assert.equal(canPerformSiteAction('gatehouse_operator', action), allowed.has(action), action);
   }
 });
 
-test('site supervisors receive guard actions plus site operational management', () => {
+test('site supervisors receive field and gatehouse actions plus site operational management', () => {
   for (const action of allActions) {
     assert.equal(canPerformSiteAction('site_supervisor', action), true, action);
   }
@@ -83,9 +81,19 @@ test('alert management is supervisor-only', () => {
   assert.equal(canPerformSiteAction('site_supervisor', 'alert_manage'), true);
 });
 
-test('guards can perform gate vehicle checks but only supervisors can administer vehicle approvals', () => {
-  assert.equal(canPerformSiteAction('guard', 'vehicle_gate'), true);
-  assert.equal(canPerformSiteAction('guard', 'vehicle_manage'), false);
-  assert.equal(canPerformSiteAction('site_supervisor', 'vehicle_gate'), true);
+test('only gatehouse operators and supervisors can operate the vehicle gate', () => {
+  assert.equal(canPerformSiteAction('guard', 'vehicle_lookup'), false);
+  assert.equal(canPerformSiteAction('guard', 'vehicle_entry'), false);
+  assert.equal(canPerformSiteAction('gatehouse_operator', 'vehicle_lookup'), true);
+  assert.equal(canPerformSiteAction('gatehouse_operator', 'vehicle_entry'), true);
+  assert.equal(canPerformSiteAction('gatehouse_operator', 'vehicle_manage'), false);
+  assert.equal(canPerformSiteAction('site_supervisor', 'vehicle_lookup'), true);
+  assert.equal(canPerformSiteAction('site_supervisor', 'vehicle_entry'), true);
   assert.equal(canPerformSiteAction('site_supervisor', 'vehicle_manage'), true);
+});
+test('patrol guards cannot access gatehouse visitor records', () => {
+  assert.equal(canPerformSiteAction('guard', 'visitor_check_in'), false);
+  assert.equal(canPerformSiteAction('guard', 'visitor_check_out'), false);
+  assert.equal(canPerformSiteAction('gatehouse_operator', 'visitor_check_in'), true);
+  assert.equal(canPerformSiteAction('gatehouse_operator', 'visitor_check_out'), true);
 });
