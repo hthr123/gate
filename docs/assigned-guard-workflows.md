@@ -1,0 +1,41 @@
+# Assigned Guard and Site Supervisor Workflows
+
+## Site-scoped access
+
+Assigned staff authenticate with Firebase. The server resolves the authenticated UID, active organisation membership, active site assignment, role and exact site primary key. The client does not submit an owner UID or select an arbitrary operational site. Staff assigned to more than one site choose the active site in the portal; switching sites changes the site-scoped API path.
+
+## Guard workflows
+
+- Verify a checkpoint using its provisioned NFC credential or QR fallback.
+- Submit an incident independently of checkpoint scanning.
+- Submit a shift pass-down containing the shift window, outgoing/incoming personnel details, key and radio counts, equipment notes, standing orders, vehicle mileage (optional) and outstanding hazards.
+- Review recent site handovers and the acknowledgement status.
+
+The server assigns the incident actor from the authenticated token, sets incident status to OPEN, and records activity. Pass-down creation is site-scoped and its audit event records the authenticated actor.
+
+## Site Supervisor workflows
+
+In addition to the assigned Guard workflows, a site supervisor can:
+- Resolve an incident with a required resolution note.
+- Acknowledge a submitted shift handover. Acknowledgement is conditional on the handover still being unacknowledged and is recorded in the activity log.
+- Review the outstanding hazards recorded in handovers before acknowledging them.
+
+The acknowledgement endpoint requires the pass_down_acknowledge capability. A Guard cannot acknowledge a handover by changing client-side state or calling the endpoint directly.
+
+## API routes
+
+- GET /api/ops/organisations/:companyId/sites/:sitePk/workspace
+- POST /api/ops/organisations/:companyId/sites/:sitePk/pass-downs
+- POST /api/ops/organisations/:companyId/sites/:sitePk/pass-downs/:passDownId/acknowledge
+- POST /api/ops/organisations/:companyId/sites/:sitePk/incidents
+- PATCH /api/ops/organisations/:companyId/sites/:sitePk/incidents/:incidentId/resolve
+
+All routes require Firebase authentication and resolve site access server-side. Workspace responses for assigned staff contain only records for the assigned site.
+
+## Operational limitations
+
+- This workflow records a handover and supervisor acknowledgement; it does not yet replace a full shift roster or clock-in/out process.
+- Guard names and callsigns entered into a handover are handover details, not proof of identity. The authenticated submitter is recorded separately in the audit log.
+- The current handover form does not enforce that keys/radios marked accounted for were physically inspected. Supervisors must verify them at the post.
+- Offline queueing and delayed synchronisation are not yet implemented. Submit only when connected; do not assume a failed network request was saved.
+- Live Firebase/PostgreSQL end-to-end testing and on-device pilot testing remain required before operational rollout.
