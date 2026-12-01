@@ -1360,6 +1360,8 @@ export async function upsertVisitorRecord(uid: string, visitor: VisitorRecord) {
       vehiclePlate: visitor.vehiclePlate ?? null,
       badgeNumber: visitor.badgeNumber,
       hostPerson: visitor.hostPerson,
+      receptionContactName: visitor.receptionContactName ?? null,
+      receptionConfirmedAt: visitor.receptionConfirmedAt ? new Date(visitor.receptionConfirmedAt) : null,
       checkedInAt: visitor.checkedInAt,
       checkedOutAt: visitor.checkedOutAt ?? null,
       status: visitor.status,
@@ -1370,6 +1372,8 @@ export async function upsertVisitorRecord(uid: string, visitor: VisitorRecord) {
         checkedOutAt: visitor.checkedOutAt ?? null,
         status: visitor.status,
         notes: visitor.notes ?? null,
+        receptionContactName: visitor.receptionContactName ?? null,
+        receptionConfirmedAt: visitor.receptionConfirmedAt ? new Date(visitor.receptionConfirmedAt) : null,
       },
     });
   } catch (error) {
