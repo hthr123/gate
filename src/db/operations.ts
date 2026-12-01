@@ -887,3 +887,66 @@ export async function saveMapsBriefingRecord(
     throw new Error('Failed to persist site Maps briefing.', { cause: error });
   }
 }
+
+
+export async function upsertVisitorRecord(uid: string, visitor: VisitorRecord) {
+  try {
+    await assertOwnedSite(uid, visitor.siteId);
+    await db.insert(visitorLogs).values({
+      ownerUid: uid,
+      visitorId: visitor.id,
+      siteId: visitor.siteId,
+      visitorName: visitor.visitorName,
+      company: visitor.company,
+      purpose: visitor.purpose,
+      vehiclePlate: visitor.vehiclePlate ?? null,
+      badgeNumber: visitor.badgeNumber,
+      hostPerson: visitor.hostPerson,
+      checkedInAt: visitor.checkedInAt,
+      checkedOutAt: visitor.checkedOutAt ?? null,
+      status: visitor.status,
+      notes: visitor.notes ?? null,
+    }).onConflictDoUpdate({
+      target: [visitorLogs.ownerUid, visitorLogs.visitorId],
+      set: {
+        checkedOutAt: visitor.checkedOutAt ?? null,
+        status: visitor.status,
+        notes: visitor.notes ?? null,
+      },
+    });
+  } catch (error) {
+    console.error('Database query failed in upsertVisitorRecord:', error);
+    throw new Error('Failed to save visitor record.', { cause: error });
+  }
+}
+
+export async function upsertPassDownLogRecord(uid: string, record: PassDownLogRecord) {
+  try {
+    await assertOwnedSite(uid, record.siteId);
+    await db.insert(passDownLogs).values({
+      ownerUid: uid,
+      passDownId: record.id,
+      siteId: record.siteId,
+      shiftWindow: record.shiftWindow,
+      shiftName: record.shiftName,
+      outgoingGuardName: record.outgoingGuardName,
+      outgoingGuardCallsign: record.outgoingGuardCallsign,
+      incomingGuardName: record.incomingGuardName,
+      incomingGuardCallsign: record.incomingGuardCallsign,
+      keysAccountedFor: record.keysAccountedFor,
+      radiosAccountedFor: record.radiosAccountedFor,
+      equipmentNotes: record.equipmentNotes,
+      patrolVehicleMileage: record.patrolVehicleMileage ?? null,
+      standingOrders: record.standingOrders,
+      openHazards: record.openHazards,
+      acknowledged: record.acknowledged,
+      loggedAt: record.loggedAt,
+    }).onConflictDoUpdate({
+      target: [passDownLogs.ownerUid, passDownLogs.passDownId],
+      set: { acknowledged: record.acknowledged },
+    });
+  } catch (error) {
+    console.error('Database query failed in upsertPassDownLogRecord:', error);
+    throw new Error('Failed to save shift handover record.', { cause: error });
+  }
+}
