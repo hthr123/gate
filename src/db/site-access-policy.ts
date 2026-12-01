@@ -58,6 +58,7 @@ const SUPERVISOR_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'armory_manage',
   'maps_briefing_manage',
   'vehicle_manage',
+  'gatehouse_view',
 ]);
 
 export function isSiteRole(value: unknown): value is SiteRole {
