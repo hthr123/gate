@@ -576,6 +576,7 @@ export async function revokeCompanySiteAssignment(
 
 
 async function requireCompanyAdmin(tx: any, actorUid: string, companyId: number) {
+  await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for('update');
   const [membership] = await tx.select({ id: companyMemberships.id, role: companyMemberships.role })
     .from(companyMemberships)
     .innerJoin(companies, eq(companyMemberships.companyId, companies.id))
@@ -607,6 +608,16 @@ export async function listCompanyMembers(actorUid: string, companyId: number) {
     .innerJoin(users, eq(companyMemberships.userUid, users.uid))
     .where(eq(companyMemberships.companyId, companyId))
     .orderBy(desc(companyMemberships.createdAt));
+}
+
+
+export async function assertCompanyRoleAssignmentAllowed(actorUid: string, companyId: number, targetRole: CompanyRole) {
+  await db.transaction(async (tx) => {
+    const actor = await requireCompanyAdmin(tx, actorUid, companyId);
+    if (!canManageCompanyRole(actor.role, targetRole)) {
+      throw new Error('You do not have permission to assign this company role.');
+    }
+  });
 }
 
 /** Assigns or reactivates an existing verified Watchpost account with role hierarchy enforcement. */
