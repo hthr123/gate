@@ -491,6 +491,7 @@ export const vehicleMovements = pgTable(
     direction: text('direction').notNull(),
     decision: text('decision').notNull(),
     driverName: text('driver_name').notNull(),
+    driverVerified: boolean('driver_verified').notNull().default(false),
     visitorName: text('visitor_name'),
     hostPerson: text('host_person'),
     purpose: text('purpose'),
