@@ -75,13 +75,15 @@ export function CheckpointsView({
             />
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenQrPrintModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-xs"
-          >
-            <span>Print QR Badges</span>
-          </button>
+          {demoMode && (
+            <button
+              type="button"
+              onClick={onOpenQrPrintModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-xs"
+            >
+              <span>Demo QR Badges</span>
+            </button>
+          )}
 
           <button
             type="button"
