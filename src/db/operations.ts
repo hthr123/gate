@@ -1061,6 +1061,19 @@ export async function upsertArmoryWeaponRecord(uid: string, weapon: ArmoryWeapon
 }
 
 export async function insertArmoryHandoverRecord(uid: string, handover: ArmoryHandoverLog) {
+  if (
+    !handover.id?.trim() || handover.id.length > 160 ||
+    !handover.siteId?.trim() || handover.siteId.length > 160 ||
+    !handover.shiftName?.trim() || handover.shiftName.length > 120 ||
+    !handover.shiftWindow?.trim() || handover.shiftWindow.length > 80 ||
+    !handover.outgoingArmorer?.trim() || handover.outgoingArmorer.length > 160 ||
+    !handover.incomingArmorer?.trim() || handover.incomingArmorer.length > 160 ||
+    !Number.isSafeInteger(handover.weaponsAccountedTotal) || handover.weaponsAccountedTotal < 0 || handover.weaponsAccountedTotal > 10000 ||
+    !Number.isSafeInteger(handover.ammunitionTotalRounds) || handover.ammunitionTotalRounds < 0 || handover.ammunitionTotalRounds > 1000000 ||
+    typeof handover.ballisticsAuditPassed !== 'boolean' ||
+    typeof handover.notes !== 'string' || handover.notes.length > 4000
+  ) throw new Error('Invalid armory handover details.');
+
   try {
     await assertOwnedSite(uid, handover.siteId);
     await db.insert(armoryHandovers).values({
