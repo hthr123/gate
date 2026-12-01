@@ -8,6 +8,7 @@ export type NavTab =
   | 'alerts'
   | 'shifts'
   | 'reports'
+  | 'organisation'
   | 'passdown'
   | 'visitors'
   | 'armory';
