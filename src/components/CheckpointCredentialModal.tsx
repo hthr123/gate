@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Copy, Download, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { Copy, Download, Nfc, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import type { Checkpoint, SiteConfig } from '../types';
 
 interface CheckpointCredentialModalProps {
@@ -95,6 +95,26 @@ export function CheckpointCredentialModal({
     link.click();
   };
 
+  const writeNfc = async () => {
+    const Writer = (window as Window & { NDEFReader?: new () => { write: (message: { records: Array<{ recordType: string; data: string }> }) => Promise<void> } }).NDEFReader;
+    if (!Writer) {
+      setError('Web NFC writing is not supported in this browser. Download and print the QR fallback instead.');
+      return;
+    }
+    try {
+      const writer = new Writer();
+      const nfcPayload = JSON.stringify({
+        app: 'watchpost', version: 1, siteId: site.id,
+        checkpointId: checkpoint.id, code: checkpoint.code,
+        credential, method: 'NFC',
+      });
+      await writer.write({ records: [{ recordType: 'text', data: nfcPayload }] });
+      setError('NFC tag programmed successfully. Test it with the patrol scanner before mounting it.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not write the NFC tag.');
+    }
+  };
+
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="checkpoint-credential-title" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm">
       <div className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
@@ -128,6 +148,9 @@ export function CheckpointCredentialModal({
                 <textarea readOnly value={credential} rows={3} className="w-full resize-none rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
               </div>
               <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={writeNfc} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"><Nfc className="h-3.5 w-3.5" />Write NFC tag</button>
+              </div>
+              <div className="grid grid-cols-1 gap-2">
                 <button type="button" onClick={copyCredential} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"><Copy className="h-3.5 w-3.5" />{copied ? 'Copied' : 'Copy secret'}</button>
                 <button type="button" onClick={downloadQr} disabled={!qrImage} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"><Download className="h-3.5 w-3.5" />Download QR</button>
               </div>
