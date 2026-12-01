@@ -11,6 +11,10 @@ import {
   listSiteAssignmentEventsForCompany,
   assignUserToCompanySite,
   revokeCompanySiteAssignment,
+  listCompanyMembers,
+  listCompanyMembershipEvents,
+  assignUserToCompany,
+  revokeCompanyMembership,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
 import express from 'express';
@@ -146,6 +150,81 @@ async function startServer() {
       }
       console.error('POST /api/organisations error:', error);
       res.status(400).json({ error: 'Unable to create organisation with the supplied details.' });
+    }
+  });
+
+
+  // Company team administration: existing verified Watchpost accounts only.
+  app.get('/api/organisations/:companyId/members', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) { res.status(400).json({ error: 'Invalid organisation ID.' }); return; }
+      const members = await listCompanyMembers(req.user!.uid, companyId);
+      res.json({ members });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to manage company memberships.' }); return; }
+      console.error('GET company members error:', error);
+      res.status(500).json({ error: 'Unable to load company members.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/membership-events', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) { res.status(400).json({ error: 'Invalid organisation ID.' }); return; }
+      const events = await listCompanyMembershipEvents(req.user!.uid, companyId);
+      res.json({ events });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to view company membership history.' }); return; }
+      console.error('GET company membership events error:', error);
+      res.status(500).json({ error: 'Unable to load company membership history.' });
+    }
+  });
+
+  app.post('/api/organisations/:companyId/members', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const role = req.body?.role;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !email || email.length > 254 ||
+          !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+          !['system_admin','operations_manager','area_manager','hr_officer','finance_officer'].includes(role)) {
+        res.status(400).json({ error: 'Provide a valid existing user email and company role.' }); return;
+      }
+      // Authorize before email lookup so account existence cannot be probed by non-admins.
+      await listCompanyMembers(req.user!.uid, companyId);
+      const firebaseUser = await adminAuth.getUserByEmail(email);
+      if (!firebaseUser.emailVerified) { res.status(400).json({ error: 'The user must verify their email before being added.' }); return; }
+      await getOrCreateUser(firebaseUser.uid, firebaseUser.email || email, firebaseUser.displayName || null);
+      const membership = await assignUserToCompany(req.user!.uid, companyId, firebaseUser.uid, role);
+      res.status(201).json({ membership });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to assign this company role.' }); return; }
+      if (message.includes('not found') || (error as { code?: string })?.code === 'auth/user-not-found') { res.status(404).json({ error: 'No verified Watchpost account was found for that email.' }); return; }
+      console.error('POST company member error:', error);
+      res.status(400).json({ error: 'Unable to add company member.' });
+    }
+  });
+
+  app.delete('/api/organisations/:companyId/members/:membershipId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), membershipId = Number(req.params.membershipId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(membershipId) || membershipId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or membership ID.' }); return;
+      }
+      await revokeCompanyMembership(req.user!.uid, companyId, membershipId);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission') || message.includes('owner') || message.includes('own') || message.includes('last active')) {
+        res.status(403).json({ error: message }); return;
+      }
+      if (message.includes('not found')) { res.status(404).json({ error: 'Company membership not found.' }); return; }
+      console.error('DELETE company member error:', error);
+      res.status(400).json({ error: 'Unable to revoke company membership.' });
     }
   });
 
