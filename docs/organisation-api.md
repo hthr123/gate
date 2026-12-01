@@ -12,3 +12,5 @@ Organisation creation accepts `name`, optional `legalName`, optional `registrati
 ## Deliberate Phase 1 boundary
 
 Existing operational records continue to use their existing `owner_uid` ownership. The nullable `sites.company_id` and `sites.client_id` columns are not automatically populated. Do not treat company membership as permission to read every legacy operational record. Before exposing company-wide operations, add explicit site assignment and client/site scope checks to each operational route and migrate legacy records deliberately.
+
+- `PUT /api/organisations/:companyId/clients/:clientId/sites/:siteId`: link a site owned by the authenticated caller to a client in the specified company. The caller must have an active administrative company role. A legacy unassigned site can be claimed by its current owner; a site already assigned to another company cannot be moved through this endpoint.
