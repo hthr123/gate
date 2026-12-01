@@ -1683,6 +1683,8 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
+    // Demo fixtures must never be uploaded into an authenticated company workspace.
+    if (authUser) return;
     localStorage.removeItem(STORAGE_KEY);
     const defaults = getDefaultState();
     setSites(defaults.sites);
