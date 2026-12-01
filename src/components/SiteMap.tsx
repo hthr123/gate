@@ -127,6 +127,7 @@ export function SiteMap({
           </button>
 
           {showDemoControls && (
+            <>
             <button
               type="button"
               onClick={onTriggerSampleOverdue}
@@ -144,6 +145,7 @@ export function SiteMap({
               <BellRing className="h-3.5 w-3.5" />
               <span>Trigger Sensor Push</span>
             </button>
+            </>
           )}
         </div>
       </div>
