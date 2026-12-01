@@ -379,6 +379,10 @@ export default function App() {
         }
       } catch (error) {
         console.error('Failed to synchronize Watchpost workspace:', error);
+      } finally {
+        // Release the auth gate after hydration succeeds or fails. Without this,
+        // a signed-in user can remain on the loading screen indefinitely.
+        if (!cancelled) setAuthReady(true);
       }
     });
 
