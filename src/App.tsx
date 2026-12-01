@@ -1959,7 +1959,11 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'vehicles' && <VehiclesView site={activeSite} authedFetch={authedFetch} demoMode={DEMO_MODE} />}\n\n          {activeTab === 'gatehouse' && <GatehouseView site={activeSite} visitors={siteVisitors} onAddVisitor={handleAddVisitor} onCheckOutVisitor={handleCheckOutVisitor} authedFetch={authedFetch} demoMode={DEMO_MODE} />}\n\n          {activeTab === 'visitors' && (
+          {activeTab === 'vehicles' && <VehiclesView site={activeSite} authedFetch={authedFetch} demoMode={DEMO_MODE} />}
+
+          {activeTab === 'gatehouse' && <GatehouseView site={activeSite} visitors={siteVisitors} onAddVisitor={handleAddVisitor} onCheckOutVisitor={handleCheckOutVisitor} authedFetch={authedFetch} demoMode={DEMO_MODE} />}
+
+          {activeTab === 'visitors' && (
             <VisitorsView
               site={activeSite}
               visitors={siteVisitors}
