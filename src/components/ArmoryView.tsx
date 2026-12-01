@@ -23,6 +23,7 @@ interface ArmoryViewProps {
   onIssueWeapon: (weaponId: string, guardId: string, rounds: number, notes: string) => void;
   onReturnWeapon: (weaponId: string, condition: WeaponCondition, notes: string) => void;
   onAddArmoryHandover: (record: Omit<ArmoryHandoverLog, 'id' | 'loggedAt'>) => void;
+  onAddWeapon: (record: Omit<ArmoryWeaponRecord, 'id'>) => void;
 }
 
 export function ArmoryView({
@@ -33,7 +34,14 @@ export function ArmoryView({
   onIssueWeapon,
   onReturnWeapon,
   onAddArmoryHandover,
+  onAddWeapon,
 }: ArmoryViewProps) {
+  const [registerModalOpen, setRegisterModalOpen] = useState(false);
+  const [newWeaponType, setNewWeaponType] = useState('');
+  const [newSerialNumber, setNewSerialNumber] = useState('');
+  const [newRounds, setNewRounds] = useState(0);
+  const [newMagazines, setNewMagazines] = useState(0);
+  const [newCondition, setNewCondition] = useState<WeaponCondition>('GOOD');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | WeaponStatus>('ALL');
   const [issueModalOpen, setIssueModalOpen] = useState(false);
@@ -72,6 +80,33 @@ export function ArmoryView({
   const totalAmmunition = weapons
     .filter((w) => w.siteId === site.id)
     .reduce((acc, w) => acc + w.ammunitionRounds, 0);
+
+  const handleRegisterSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const serial = newSerialNumber.trim();
+    if (!newWeaponType.trim() || !serial) return;
+    if (weapons.some((weapon) => weapon.serialNumber.toLowerCase() === serial.toLowerCase())) {
+      window.alert('A weapon with this serial number is already registered at this site.');
+      return;
+    }
+    onAddWeapon({
+      siteId: site.id,
+      weaponType: newWeaponType.trim(),
+      serialNumber: serial,
+      ammunitionRounds: newRounds,
+      magazineCount: newMagazines,
+      condition: newCondition,
+      status: 'IN_ARMORY',
+      ballisticsVerified: false,
+      notes: 'Newly registered; ballistics verification pending.',
+    });
+    setRegisterModalOpen(false);
+    setNewWeaponType('');
+    setNewSerialNumber('');
+    setNewRounds(0);
+    setNewMagazines(0);
+    setNewCondition('GOOD');
+  };
 
   const handleIssueSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,7 +157,15 @@ export function ArmoryView({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setHandoverModalOpen(true)}
+            onClick={() => setRegisterModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Register Weapon</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setHandoverModalOpen(true)
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
           >
             <FileCheck2 className="h-4 w-4 text-emerald-500" />
@@ -386,6 +429,42 @@ export function ArmoryView({
           )}
         </div>
       </div>
+
+      {/* Register Weapon Modal */}
+      {registerModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">Register Firearm in Site Armory</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Record the firearm identity and initial inventory. Ballistics verification remains pending until separately confirmed.</p>
+            <form onSubmit={handleRegisterSubmit} className="space-y-3 text-xs">
+              <label className="block font-medium text-slate-700 dark:text-slate-300">Weapon type / model
+                <input required maxLength={120} value={newWeaponType} onChange={(e) => setNewWeaponType(e.target.value)} placeholder="e.g. Service pistol, model" className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+              </label>
+              <label className="block font-medium text-slate-700 dark:text-slate-300">Serial number
+                <input required maxLength={120} value={newSerialNumber} onChange={(e) => setNewSerialNumber(e.target.value)} placeholder="Manufacturer serial number" className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block font-medium text-slate-700 dark:text-slate-300">Ammunition rounds
+                  <input type="number" min={0} max={10000} value={newRounds} onChange={(e) => setNewRounds(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+                </label>
+                <label className="block font-medium text-slate-700 dark:text-slate-300">Magazine count
+                  <input type="number" min={0} max={100} value={newMagazines} onChange={(e) => setNewMagazines(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+                </label>
+              </div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300">Initial condition
+                <select value={newCondition} onChange={(e) => setNewCondition(e.target.value as WeaponCondition)} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                  <option value="PRISTINE">Pristine</option><option value="GOOD">Good / Normal Wear</option><option value="CLEANING_REQUIRED">Cleaning Required</option><option value="MAINTENANCE_FLAGGED">Maintenance Flagged</option>
+                </select>
+              </label>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">Ballistics verification: Pending. Registration does not certify a weapon as tested or serviceable.</div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setRegisterModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300">Cancel</button>
+                <button type="submit" disabled={!newWeaponType.trim() || !newSerialNumber.trim()} className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">Register in Armory</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Issue Weapon Modal */}
       {issueModalOpen && (
