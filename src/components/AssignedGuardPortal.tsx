@@ -34,6 +34,8 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const response = await authedFetch(base + '/workspace');
@@ -87,6 +89,23 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
     finally { setSaving(false); }
   };
 
+  const resolveIncident = async (incidentId: string) => {
+    const resolutionNote = resolutionNotes[incidentId]?.trim();
+    if (assignedSite.role !== 'site_supervisor' || !resolutionNote) return;
+    setResolvingId(incidentId); setError(''); setNotice('');
+    try {
+      const response = await authedFetch(base + '/incidents/' + encodeURIComponent(incidentId) + '/resolve', {
+        method: 'PATCH', body: JSON.stringify({ resolutionNote }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Incident could not be resolved.');
+      setResolutionNotes((current) => ({ ...current, [incidentId]: '' }));
+      await refresh();
+      setNotice('Incident resolved and resolution recorded.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to resolve incident.'); }
+    finally { setResolvingId(null); }
+  };
+
   const sortedIncidents = useMemo(() => [...incidents].sort((a,b) => String(b.reportedAt).localeCompare(String(a.reportedAt))).slice(0,8), [incidents]);
   if (loading) return <div className="min-h-screen p-8 text-sm text-slate-500">Loading assigned Guard workspace…</div>;
   return <main className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
@@ -117,7 +136,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut }: Pr
       </section>
       <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-3 flex items-center gap-2"><ClipboardList className="h-5 w-5 text-slate-500"/><h2 className="font-semibold">Recent site incidents</h2></div>
-        {sortedIncidents.length ? <ul className="divide-y dark:divide-slate-800">{sortedIncidents.map(item=><li key={item.id} className="py-3"><div className="flex justify-between gap-3"><strong className="text-sm">{item.title}</strong><span className="text-xs text-slate-500">{item.status}</span></div><p className="mt-1 text-xs text-slate-500">{item.zone} · {item.severity} · {item.reportedAt}</p></li>)}</ul> : <p className="text-sm text-slate-500">No incident reports are available.</p>}
+        {sortedIncidents.length ? <ul className="divide-y dark:divide-slate-800">{sortedIncidents.map(item=><li key={item.id} className="py-3"><div className="flex justify-between gap-3"><strong className="text-sm">{item.title}</strong><span className="text-xs text-slate-500">{item.status}</span></div><p className="mt-1 text-xs text-slate-500">{item.zone} · {item.severity} · {item.reportedAt}</p><p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{item.description}</p>{assignedSite.role === 'site_supervisor' && item.status !== IncidentStatus.RESOLVED && <div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={resolutionNotes[item.id] ?? ''} onChange={e=>setResolutionNotes(current=>({...current,[item.id]:e.target.value}))} maxLength={4000} placeholder="Record resolution / action taken" className="min-w-0 flex-1 rounded-lg border bg-transparent px-3 py-2 text-sm"/><button type="button" disabled={resolvingId === item.id || !(resolutionNotes[item.id] ?? '').trim()} onClick={()=>void resolveIncident(item.id)} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{resolvingId === item.id ? 'Saving…' : 'Resolve incident'}</button></div>}</li>)}</ul> : <p className="text-sm text-slate-500">No incident reports are available.</p>}
       </section>
     </div>
     {scannerOpen && site && <SecureCheckpointScannerModal site={site} checkpoints={checkpoints} guards={[]} onScanComplete={handleScan} onClose={()=>setScannerOpen(false)}/>}
