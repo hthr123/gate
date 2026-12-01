@@ -22,6 +22,7 @@ Shared operational access must remain disabled until the complete read/write rou
 - Assignment persistence and company-admin API authorization: implemented on the feature branch.
 - Append-only assignment lifecycle events and administrator attribution: implemented; migration `0005_site_assignment_audit.sql` must be applied before using the new audit fields/endpoints.
 - Assignment management UI: implemented in the Organisation screen for company administrators.
+- Owner-aware assigned-site context resolver: implemented but not yet used by operational routes.
 - Shared operational access: not implemented.
 - Database migration: existing `site_assignments` table is part of the earlier additive organisation migration; migration execution remains a separate deployment step.
 
@@ -45,4 +46,4 @@ The least-privilege action matrix is defined in `src/db/site-access-policy.ts` a
 | Acknowledge pass-down records | No | Yes |
 | Manage armory and Maps briefings | No | Yes |
 
-Company-wide configuration, company memberships, client administration, currency settings, site ownership and destructive workspace restore are not granted by either site role. The role policy must be enforced server-side for every route and every record query before shared-site access is enabled.
+Company-wide configuration, company memberships, client administration, currency settings, site ownership and destructive workspace restore are not granted by either site role. A server-side `resolveAssignedSiteContext` resolver now validates the exact site primary key, active assignment, active company, active client (when assigned), and role/action permission, then returns the data owner's UID and site context. It is groundwork only and is not yet wired into operational routes. The role policy must be enforced server-side for every route and every record query before shared-site access is enabled.
