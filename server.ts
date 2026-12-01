@@ -30,6 +30,7 @@ import {
   recordAssignedCheckpointScan,
   createAssignedIncidentRecord,
   resolveAssignedIncident,
+  setAssignedSensorArmed,
   checkInAssignedVisitor,
   checkOutAssignedVisitor,
   createAssignedPassDown,
@@ -593,6 +594,49 @@ async function startServer() {
     }
   });
 
+
+
+
+  // Assigned site supervisors may arm/disarm an existing sensor, but cannot
+  // change sensor configuration or create new sensor records through this route.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/sensors/:sensorId/armed', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const sensorId = String(req.params.sensorId || '');
+      const armed = req.body?.armed;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !sensorId.trim() || sensorId.length > 160 || typeof armed !== 'boolean') {
+        res.status(400).json({ error: 'A valid sensor ID and boolean armed state are required.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'sensor_manage'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may manage sensors.' });
+        return;
+      }
+      await setAssignedSensorArmed(
+        context.ownerUid, req.user!.uid, context.siteId, sensorId, armed
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to manage sensors at this site.' });
+        return;
+      }
+      if (message.includes('Sensor not found')) {
+        res.status(404).json({ error: 'Sensor not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned sensor armed state error:', error);
+      res.status(400).json({ error: 'Unable to update sensor armed state.' });
+    }
+  });
 
 
   // Only assigned site supervisors may change limited guard telemetry/status fields.
