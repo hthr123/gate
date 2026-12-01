@@ -448,6 +448,64 @@ export const visitorLogs = pgTable(
   ]
 );
 
+
+export const registeredVehicles = pgTable(
+  'registered_vehicles',
+  {
+    id: serial('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    siteId: text('site_id').notNull(),
+    plateNumber: text('plate_number').notNull(),
+    plateNormalized: text('plate_normalized').notNull(),
+    make: text('make').notNull(),
+    model: text('model').notNull(),
+    colour: text('colour').notNull(),
+    registeredOwner: text('registered_owner').notNull(),
+    organisation: text('organisation'),
+    authorisedDrivers: jsonb('authorised_drivers').$type<string[]>().notNull().default([]),
+    photographUrl: text('photograph_url'),
+    status: text('status').notNull().default('active'),
+    validFrom: timestamp('valid_from'),
+    validUntil: timestamp('valid_until'),
+    notes: text('notes'),
+    createdByUid: text('created_by_uid').references(() => users.uid, { onDelete: 'set null' }),
+    updatedByUid: text('updated_by_uid').references(() => users.uid, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('registered_vehicles_owner_site_plate_idx').on(table.ownerUid, table.siteId, table.plateNormalized),
+    index('registered_vehicles_owner_site_status_idx').on(table.ownerUid, table.siteId, table.status),
+    check('registered_vehicles_status_check', sql`${table.status} IN ('active', 'suspended', 'expired')`),
+  ]
+);
+
+export const vehicleMovements = pgTable(
+  'vehicle_movements',
+  {
+    id: serial('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    siteId: text('site_id').notNull(),
+    vehicleId: integer('vehicle_id').references(() => registeredVehicles.id, { onDelete: 'set null' }),
+    plateNumber: text('plate_number').notNull(),
+    direction: text('direction').notNull(),
+    decision: text('decision').notNull(),
+    driverName: text('driver_name').notNull(),
+    visitorName: text('visitor_name'),
+    hostPerson: text('host_person'),
+    purpose: text('purpose'),
+    authorisedByUid: text('authorised_by_uid').references(() => users.uid, { onDelete: 'set null' }),
+    actorUid: text('actor_uid').references(() => users.uid, { onDelete: 'set null' }),
+    occurredAt: timestamp('occurred_at').defaultNow().notNull(),
+    notes: text('notes'),
+  },
+  (table) => [
+    index('vehicle_movements_owner_site_time_idx').on(table.ownerUid, table.siteId, table.occurredAt),
+    check('vehicle_movements_direction_check', sql`${table.direction} IN ('entry', 'exit')`),
+    check('vehicle_movements_decision_check', sql`${table.decision} IN ('registered', 'temporary_approved', 'denied')`),
+  ]
+);
+
 export const passDownLogs = pgTable(
   'pass_down_logs',
   {
