@@ -426,7 +426,7 @@ async function startServer() {
       if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
           !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
           !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-          !['site_supervisor', 'guard'].includes(role)) {
+          !['site_supervisor', 'guard', 'gatehouse_operator'].includes(role)) {
         res.status(400).json({ error: 'Provide a valid user email and site role.' });
         return;
       }
