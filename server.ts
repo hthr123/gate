@@ -26,6 +26,8 @@ import {
   upsertSiteRecord,
   upsertVisitorRecord,
   upsertPassDownLogRecord,
+  upsertArmoryWeaponRecord,
+  insertArmoryHandoverRecord,
   type WorkspacePayload,
 } from './src/db/operations.ts';
 import type {
@@ -41,6 +43,8 @@ import type {
   SiteConfig,
   VisitorRecord,
   PassDownLogRecord,
+  ArmoryWeaponRecord,
+  ArmoryHandoverLog,
 } from './src/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -461,6 +465,38 @@ async function startServer() {
     } catch (error) {
       console.error('POST /api/ops/pass-downs error:', error);
       res.status(500).json({ error: 'Unable to save shift handover record.' });
+    }
+  });
+
+  // Persist armory inventory changes (issue / return / condition updates).
+  app.post('/api/ops/armory/weapons', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const weapon = req.body?.weapon as ArmoryWeaponRecord | undefined;
+      if (!weapon || typeof weapon.id !== 'string' || !weapon.id || typeof weapon.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid armory weapon record.' });
+        return;
+      }
+      await upsertArmoryWeaponRecord(req.user!.uid, weapon);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/armory/weapons error:', error);
+      res.status(500).json({ error: 'Unable to save armory weapon record.' });
+    }
+  });
+
+  // Append an auditable armory shift handover.
+  app.post('/api/ops/armory/handovers', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const handover = req.body?.handover as ArmoryHandoverLog | undefined;
+      if (!handover || typeof handover.id !== 'string' || !handover.id || typeof handover.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid armory handover record.' });
+        return;
+      }
+      await insertArmoryHandoverRecord(req.user!.uid, handover);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/armory/handovers error:', error);
+      res.status(500).json({ error: 'Unable to save armory handover.' });
     }
   });
 
