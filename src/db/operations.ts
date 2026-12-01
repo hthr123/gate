@@ -1275,6 +1275,7 @@ export async function checkInAssignedVisitor(
     vehiclePlate?: string;
     badgeNumber: string;
     hostPerson: string;
+    receptionContactName: string;
     notes?: string;
   }
 ): Promise<VisitorRecord> {
@@ -1284,7 +1285,7 @@ export async function checkInAssignedVisitor(
     !ownerUid || !actorUid || !siteId ||
     !clean(input.visitorName, 160) || !clean(input.company, 160) ||
     !VISITOR_PURPOSES.has(input.purpose) || !clean(input.badgeNumber, 40) ||
-    !clean(input.hostPerson, 160) ||
+    !clean(input.hostPerson, 160) || !clean(input.receptionContactName, 160) ||
     (input.vehiclePlate != null && (typeof input.vehiclePlate !== 'string' || input.vehiclePlate.length > 40)) ||
     (input.notes != null && (typeof input.notes !== 'string' || input.notes.length > 2000))
   ) throw new Error('Invalid visitor check-in details.');
@@ -1300,6 +1301,8 @@ export async function checkInAssignedVisitor(
     vehiclePlate: input.vehiclePlate?.trim() || undefined,
     badgeNumber: input.badgeNumber.trim(),
     hostPerson: input.hostPerson.trim(),
+    receptionContactName: input.receptionContactName.trim(),
+    receptionConfirmedAt: checkedInAt,
     checkedInAt,
     status: 'ON_SITE',
     notes: input.notes?.trim() || undefined,
@@ -1316,6 +1319,8 @@ export async function checkInAssignedVisitor(
       vehiclePlate: visitor.vehiclePlate ?? null,
       badgeNumber: visitor.badgeNumber,
       hostPerson: visitor.hostPerson,
+      receptionContactName: visitor.receptionContactName,
+      receptionConfirmedAt: new Date(checkedInAt),
       checkedInAt,
       checkedOutAt: null,
       status: 'ON_SITE',
