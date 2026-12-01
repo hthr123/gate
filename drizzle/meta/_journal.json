@@ -29,6 +29,13 @@
       "when": 1796083203000,
       "tag": "0004_company_currency_default_constraint",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796083204000,
+      "tag": "0005_site_assignment_audit",
+      "breakpoints": true
     }
   ]
 }
