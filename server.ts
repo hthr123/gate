@@ -26,7 +26,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
-import { listRegisteredVehicles, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
+import { listRegisteredVehicles, listGatehouseVehicleMatches, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
@@ -40,6 +40,7 @@ import {
   acknowledgeAssignedAlert,
   checkInAssignedVisitor,
   checkOutAssignedVisitor,
+  listAssignedGatehouseVisitors,
   createAssignedPassDown,
   acknowledgeAssignedPassDown,
   appendAssignedActivity,
@@ -1193,8 +1194,8 @@ async function startServer() {
   app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicles', requireAuth, async (req: AuthRequest, res) => {
     try {
       const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
-      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_gate');
-      const vehicles = await listRegisteredVehicles(context.ownerUid, context.siteId, String(req.query.search ?? '').slice(0, 100));
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_lookup');
+      const vehicles = await listGatehouseVehicleMatches(context.ownerUid, context.siteId, String(req.query.search ?? '').slice(0, 100));
       res.json({ vehicles });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
@@ -1248,7 +1249,7 @@ async function startServer() {
   app.post('/api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements', requireAuth, async (req: AuthRequest, res) => {
     try {
       const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
-      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_gate');
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_entry');
       const result = await recordVehicleMovement(context.ownerUid, req.user!.uid, context.siteId, req.body?.movement ?? {});
       res.status(result.authorised ? 201 : 200).json(result);
     } catch (error) {
@@ -1264,7 +1265,7 @@ async function startServer() {
   app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements', requireAuth, async (req: AuthRequest, res) => {
     try {
       const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
-      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_gate');
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_manage');
       const movements = await listVehicleMovements(context.ownerUid, context.siteId);
       res.json({ movements });
     } catch (error) {
@@ -1279,7 +1280,7 @@ async function startServer() {
 
   app.get('/api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_gate');
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage');
       const authorisations = await listTemporaryVehicleAuthorisations(context.ownerUid, context.siteId);
       res.json({ authorisations });
     } catch {
@@ -1310,6 +1311,22 @@ async function startServer() {
       res.json({ authorisation });
     } catch {
       res.status(403).json({ error: 'Unable to revoke temporary vehicle approval.' });
+    }
+  });
+
+  // Dedicated gatehouse bootstrap: returns only visitor records for this exact assigned site.
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/gatehouse', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'gatehouse_view');
+      const visitors = await listAssignedGatehouseVisitors(context.ownerUid, context.siteId);
+      res.json({ site: { sitePk: context.sitePk, siteId: context.siteId }, visitors });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to access this gatehouse.' }); return;
+      }
+      console.error('GET assigned gatehouse bootstrap error:', error);
+      res.status(400).json({ error: 'Unable to load gatehouse records.' });
     }
   });
 
