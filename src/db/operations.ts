@@ -2,6 +2,8 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   activityLogs,
+  armoryHandovers,
+  armoryWeapons,
   checkpoints,
   guards,
   incidents,
@@ -15,6 +17,8 @@ import {
 } from './schema.ts';
 import type {
   ActivityLogEntry,
+  ArmoryHandoverLog,
+  ArmoryWeaponRecord,
   Checkpoint,
   CheckpointStatus,
   Guard,
@@ -62,6 +66,8 @@ function assertPayloadSiteReferences(payload: WorkspacePayload): void {
     ...payload.activity,
     ...(payload.visitors ?? []),
     ...(payload.passDownLogs ?? []),
+    ...(payload.armoryWeapons ?? []),
+    ...(payload.armoryHandovers ?? []),
   ];
   if (records.some((record) => !siteIds.has(record.siteId))) {
     throw new Error('Workspace contains records referencing an unknown site.');
@@ -83,6 +89,8 @@ export interface WorkspacePayload {
   briefings?: Record<SiteId, SiteMapsBriefing>;
   visitors?: VisitorRecord[];
   passDownLogs?: PassDownLogRecord[];
+  armoryWeapons?: ArmoryWeaponRecord[];
+  armoryHandovers?: ArmoryHandoverLog[];
 }
 
 export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayload | null> {
@@ -107,6 +115,8 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
       briefingRows,
       visitorRows,
       passDownRows,
+      armoryWeaponRows,
+      armoryHandoverRows,
     ] = await Promise.all([
       db.select().from(guards).where(eq(guards.ownerUid, uid)),
       db.select().from(checkpoints).where(eq(checkpoints.ownerUid, uid)),
@@ -131,6 +141,8 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
       db.select().from(mapsBriefings).where(eq(mapsBriefings.ownerUid, uid)),
       db.select().from(visitorLogs).where(eq(visitorLogs.ownerUid, uid)).orderBy(desc(visitorLogs.createdAt)),
       db.select().from(passDownLogs).where(eq(passDownLogs.ownerUid, uid)).orderBy(desc(passDownLogs.createdAt)),
+      db.select().from(armoryWeapons).where(eq(armoryWeapons.ownerUid, uid)),
+      db.select().from(armoryHandovers).where(eq(armoryHandovers.ownerUid, uid)).orderBy(desc(armoryHandovers.createdAt)),
     ]);
 
     const sitesMap: Record<SiteId, SiteConfig> = {};
@@ -274,6 +286,23 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         checkedOutAt: v.checkedOutAt ?? undefined,
         status: v.status as VisitorRecord['status'], notes: v.notes ?? undefined,
       })),
+      armoryWeapons: armoryWeaponRows.map((w) => ({
+        id: w.weaponId, siteId: w.siteId, weaponType: w.weaponType,
+        serialNumber: w.serialNumber, assignedGuardId: w.assignedGuardId ?? undefined,
+        assignedGuardName: w.assignedGuardName ?? undefined,
+        ammunitionRounds: w.ammunitionRounds, magazineCount: w.magazineCount,
+        condition: w.condition as ArmoryWeaponRecord['condition'],
+        issuedAt: w.issuedAt ?? undefined,
+        status: w.status as ArmoryWeaponRecord['status'],
+        ballisticsVerified: w.ballisticsVerified, notes: w.notes ?? undefined,
+      })),
+      armoryHandovers: armoryHandoverRows.map((h) => ({
+        id: h.handoverId, siteId: h.siteId, shiftName: h.shiftName,
+        shiftWindow: h.shiftWindow, outgoingArmorer: h.outgoingArmorer,
+        incomingArmorer: h.incomingArmorer, weaponsAccountedTotal: h.weaponsAccountedTotal,
+        ammunitionTotalRounds: h.ammunitionTotalRounds,
+        ballisticsAuditPassed: h.ballisticsAuditPassed, loggedAt: h.loggedAt, notes: h.notes,
+      })),
       passDownLogs: passDownRows.map((p) => ({
         id: p.passDownId, siteId: p.siteId, shiftWindow: p.shiftWindow,
         shiftName: p.shiftName, outgoingGuardName: p.outgoingGuardName,
@@ -305,6 +334,8 @@ export async function bootstrapWorkspaceForUser(
         await tx.delete(activityLogs).where(eq(activityLogs.ownerUid, uid));
         await tx.delete(visitorLogs).where(eq(visitorLogs.ownerUid, uid));
         await tx.delete(passDownLogs).where(eq(passDownLogs.ownerUid, uid));
+        await tx.delete(armoryHandovers).where(eq(armoryHandovers.ownerUid, uid));
+        await tx.delete(armoryWeapons).where(eq(armoryWeapons.ownerUid, uid));
         await tx.delete(pushAlerts).where(eq(pushAlerts.ownerUid, uid));
         await tx.delete(shifts).where(eq(shifts.ownerUid, uid));
         await tx.delete(sensors).where(eq(sensors.ownerUid, uid));
@@ -511,6 +542,25 @@ export async function bootstrapWorkspaceForUser(
           patrolVehicleMileage: p.patrolVehicleMileage ?? null,
           standingOrders: p.standingOrders, openHazards: p.openHazards,
           acknowledged: p.acknowledged, loggedAt: p.loggedAt,
+        }))).onConflictDoNothing();
+      }
+      if (payload.armoryWeapons?.length) {
+        await tx.insert(armoryWeapons).values(payload.armoryWeapons.map((w) => ({
+          ownerUid: uid, weaponId: w.id, siteId: w.siteId, weaponType: w.weaponType,
+          serialNumber: w.serialNumber, assignedGuardId: w.assignedGuardId ?? null,
+          assignedGuardName: w.assignedGuardName ?? null,
+          ammunitionRounds: w.ammunitionRounds, magazineCount: w.magazineCount,
+          condition: w.condition, issuedAt: w.issuedAt ?? null, status: w.status,
+          ballisticsVerified: w.ballisticsVerified, notes: w.notes ?? null,
+        }))).onConflictDoNothing();
+      }
+      if (payload.armoryHandovers?.length) {
+        await tx.insert(armoryHandovers).values(payload.armoryHandovers.map((h) => ({
+          ownerUid: uid, handoverId: h.id, siteId: h.siteId, shiftName: h.shiftName,
+          shiftWindow: h.shiftWindow, outgoingArmorer: h.outgoingArmorer,
+          incomingArmorer: h.incomingArmorer, weaponsAccountedTotal: h.weaponsAccountedTotal,
+          ammunitionTotalRounds: h.ammunitionTotalRounds,
+          ballisticsAuditPassed: h.ballisticsAuditPassed, loggedAt: h.loggedAt, notes: h.notes,
         }))).onConflictDoNothing();
       }
       if (payload.activity.length > 0) {
