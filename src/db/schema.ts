@@ -27,6 +27,86 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+
+export const companies = pgTable(
+  'companies',
+  {
+    id: serial('id').primaryKey(),
+    name: text('name').notNull(),
+    legalName: text('legal_name'),
+    registrationNumber: text('registration_number'),
+    defaultCurrency: text('default_currency').notNull().default('USD'),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('companies_registration_number_idx').on(table.registrationNumber)]
+);
+
+export const clients = pgTable(
+  'clients',
+  {
+    id: serial('id').primaryKey(),
+    companyId: integer('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    legalName: text('legal_name'),
+    contactEmail: text('contact_email'),
+    contactPhone: text('contact_phone'),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('clients_company_name_idx').on(table.companyId, table.name)]
+);
+
+export const companyMemberships = pgTable(
+  'company_memberships',
+  {
+    id: serial('id').primaryKey(),
+    companyId: integer('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+    userUid: text('user_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('company_memberships_company_user_idx').on(table.companyId, table.userUid),
+  ]
+);
+
+export const clientMemberships = pgTable(
+  'client_memberships',
+  {
+    id: serial('id').primaryKey(),
+    clientId: integer('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+    userUid: text('user_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('client_memberships_client_user_idx').on(table.clientId, table.userUid),
+  ]
+);
+
+export const siteAssignments = pgTable(
+  'site_assignments',
+  {
+    id: serial('id').primaryKey(),
+    sitePk: integer('site_pk').notNull().references(() => sites.pk, { onDelete: 'cascade' }),
+    userUid: text('user_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    status: text('status').notNull().default('active'),
+    assignedAt: timestamp('assigned_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('site_assignments_site_user_idx').on(table.sitePk, table.userUid),
+  ]
+);
+
 export const sites = pgTable(
   'sites',
   {
@@ -34,6 +114,8 @@ export const sites = pgTable(
     ownerUid: text('owner_uid')
       .notNull()
       .references(() => users.uid, { onDelete: 'cascade' }),
+    companyId: integer('company_id').references(() => companies.id, { onDelete: 'restrict' }),
+    clientId: integer('client_id').references(() => clients.id, { onDelete: 'restrict' }),
     siteId: text('site_id').notNull(),
     name: text('name').notNull(),
     address: text('address').notNull(),
@@ -323,7 +405,20 @@ export const passDownLogs = pgTable(
   ]
 );
 
+export const companiesRelations = relations(companies, ({ many }) => ({
+  clients: many(clients),
+  memberships: many(companyMemberships),
+}));
+
+export const clientsRelations = relations(clients, ({ one, many }) => ({
+  company: one(companies, { fields: [clients.companyId], references: [companies.id] }),
+  memberships: many(clientMemberships),
+}));
+
 export const usersRelations = relations(users, ({ many }) => ({
+  companyMemberships: many(companyMemberships),
+  clientMemberships: many(clientMemberships),
+  siteAssignments: many(siteAssignments),
   sites: many(sites),
   guards: many(guards),
   checkpoints: many(checkpoints),
