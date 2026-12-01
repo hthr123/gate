@@ -7,7 +7,7 @@ interface SecureCheckpointScannerModalProps {
   checkpoints: Checkpoint[];
   guards: Guard[];
   preselectedCheckpointId?: string | null;
-  onScanComplete: (submission: CheckpointScanSubmission) => void;
+  onScanComplete: (submission: CheckpointScanSubmission) => Promise<void>;
   onClose: () => void;
 }
 
@@ -83,7 +83,7 @@ export function SecureCheckpointScannerModal({
     setError('');
     try {
       const credential = extractCredential(payload);
-      onScanComplete({
+      await onScanComplete({
         checkpointId, guardId, guardName: guard.name, guardCallsign: guard.callsign,
         scannedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
         gpsVerified: false, checklist: [], credential, method,
