@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS vehicle_movements (
   vehicle_id integer REFERENCES registered_vehicles(id) ON DELETE SET NULL,
   plate_number text NOT NULL,
   direction text NOT NULL CHECK (direction IN ('entry', 'exit')),
-  decision text NOT NULL CHECK (decision IN ('registered', 'temporary_approved', 'denied')),
+  decision text NOT NULL CHECK (decision IN ('registered', 'temporary_approved', 'denied', 'exit_recorded')),
   driver_name text NOT NULL,
   visitor_name text,
   host_person text,
