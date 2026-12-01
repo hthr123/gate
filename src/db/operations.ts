@@ -1013,6 +1013,47 @@ export async function upsertSensorRecord(uid: string, sensor: SensorNode) {
   }
 }
 
+
+/**
+ * Assigned-site supervisor control for an existing sensor's armed state only.
+ * Sensor identity, type, placement and ownership remain immutable here.
+ */
+export async function setAssignedSensorArmed(
+  ownerUid: string,
+  actorUid: string,
+  siteId: string,
+  sensorId: string,
+  armed: boolean
+): Promise<void> {
+  if (!ownerUid || !actorUid || !siteId || !sensorId || sensorId.length > 160 ||
+      typeof armed !== 'boolean') {
+    throw new Error('A valid sensor and armed state are required.');
+  }
+  await db.transaction(async (tx) => {
+    const [updated] = await tx.update(sensors)
+      .set({ armed })
+      .where(and(
+        eq(sensors.ownerUid, ownerUid),
+        eq(sensors.siteId, siteId),
+        eq(sensors.sensorId, sensorId),
+      ))
+      .returning({ sensorId: sensors.sensorId, label: sensors.label });
+    if (!updated) throw new Error('Sensor not found at this assigned site.');
+
+    await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId: randomUUID(),
+      siteId,
+      timestamp: new Date().toISOString(),
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'ALERT',
+      message: `Supervisor ${armed ? 'armed' : 'disarmed'} sensor ${updated.label}.`,
+    });
+  });
+}
+
 export async function upsertPushAlertRecord(uid: string, alert: PushAlert) {
   try {
     await assertOwnedSite(uid, alert.siteId);
