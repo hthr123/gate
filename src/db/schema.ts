@@ -422,6 +422,57 @@ export const passDownLogs = pgTable(
   ]
 );
 
+
+export const armoryWeapons = pgTable(
+  'armory_weapons',
+  {
+    pk: serial('pk').primaryKey(),
+    ownerUid: text('owner_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    weaponId: text('weapon_id').notNull(),
+    siteId: text('site_id').notNull(),
+    weaponType: text('weapon_type').notNull(),
+    serialNumber: text('serial_number').notNull(),
+    assignedGuardId: text('assigned_guard_id'),
+    assignedGuardName: text('assigned_guard_name'),
+    ammunitionRounds: integer('ammunition_rounds').notNull().default(0),
+    magazineCount: integer('magazine_count').notNull().default(0),
+    condition: text('condition').notNull(),
+    issuedAt: text('issued_at'),
+    status: text('status').notNull(),
+    ballisticsVerified: boolean('ballistics_verified').notNull().default(false),
+    notes: text('notes'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('armory_weapons_owner_weapon_idx').on(table.ownerUid, table.weaponId),
+    uniqueIndex('armory_weapons_owner_serial_idx').on(table.ownerUid, table.serialNumber),
+  ]
+);
+
+export const armoryHandovers = pgTable(
+  'armory_handovers',
+  {
+    pk: serial('pk').primaryKey(),
+    ownerUid: text('owner_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    handoverId: text('handover_id').notNull(),
+    siteId: text('site_id').notNull(),
+    shiftName: text('shift_name').notNull(),
+    shiftWindow: text('shift_window').notNull(),
+    outgoingArmorer: text('outgoing_armorer').notNull(),
+    incomingArmorer: text('incoming_armorer').notNull(),
+    weaponsAccountedTotal: integer('weapons_accounted_total').notNull(),
+    ammunitionTotalRounds: integer('ammunition_total_rounds').notNull(),
+    ballisticsAuditPassed: boolean('ballistics_audit_passed').notNull(),
+    loggedAt: text('logged_at').notNull(),
+    notes: text('notes').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('armory_handovers_owner_handover_idx').on(table.ownerUid, table.handoverId),
+  ]
+);
+
 export const companiesRelations = relations(companies, ({ many }) => ({
   clients: many(clients),
   memberships: many(companyMemberships),
@@ -447,4 +498,6 @@ export const usersRelations = relations(users, ({ many }) => ({
   mapsBriefings: many(mapsBriefings),
   visitorLogs: many(visitorLogs),
   passDownLogs: many(passDownLogs),
+  armoryWeapons: many(armoryWeapons),
+  armoryHandovers: many(armoryHandovers),
 }));
