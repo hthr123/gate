@@ -14,7 +14,7 @@ Authenticated workspace owners can administer vehicles in their own sites. Assig
 - Call reception. After reception confirms the visit, an authorised supervisor records the receptionist's name and the details of a temporary approval.
 - A temporary approval is valid for no more than 48 hours and defaults to one entry. It is consumed atomically when the vehicle enters, so concurrent gate checks cannot both use a one-entry approval.
 - Exits are always recorded, even for unknown or suspended vehicles, so the system does not prevent vehicles from leaving.
-- A registered vehicle is not proof that every driver is authorised; guards must still verify the driver and purpose.
+- A registered vehicle is not proof that every driver is authorised. The gate guard must confirm the driver's identity; where authorised drivers are listed, the name must match. Temporary approvals are tied to the approved driver name.
 
 ## API
 
