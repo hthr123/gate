@@ -92,7 +92,7 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
   const currentlyValid = !!vehicle && vehicle.status === 'active' &&
     (!vehicle.validFrom || vehicle.validFrom <= now) &&
     (!vehicle.validUntil || vehicle.validUntil >= now);
-  const decision = currentlyValid ? 'registered' : 'denied';
+  const decision = input.direction === 'exit' ? 'exit_recorded' : currentlyValid ? 'registered' : 'denied';
   const [movement] = await db.insert(vehicleMovements).values({
     ownerUid, actorUid, siteId, vehicleId: vehicle?.id ?? null,
     plateNumber: input.plateNumber.trim().toUpperCase(), direction: input.direction,
@@ -101,7 +101,7 @@ export async function recordVehicleMovement(ownerUid: string, actorUid: string, 
     purpose: input.purpose?.trim() || null, occurredAt: now,
     notes: input.notes?.trim() || null,
   }).returning();
-  return { movement, vehicle: vehicle ?? null, authorised: currentlyValid };
+  return { movement, vehicle: vehicle ?? null, authorised: input.direction === 'exit' || currentlyValid };
 }
 
 export async function listVehicleMovements(ownerUid: string, siteId: string) {
