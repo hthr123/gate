@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS client_memberships (
 ALTER TABLE sites ADD COLUMN IF NOT EXISTS company_id integer REFERENCES companies(id) ON DELETE RESTRICT;
 ALTER TABLE sites ADD COLUMN IF NOT EXISTS client_id integer;
 DO $watchpost$ BEGIN
+  ALTER TABLE sites ADD CONSTRAINT sites_client_requires_company_check
+    CHECK (client_id IS NULL OR company_id IS NOT NULL);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $watchpost$;
+DO $watchpost$ BEGIN
   ALTER TABLE sites ADD CONSTRAINT sites_client_company_fk
     FOREIGN KEY (client_id, company_id) REFERENCES clients(id, company_id) ON DELETE RESTRICT;
 EXCEPTION WHEN duplicate_object THEN NULL;
