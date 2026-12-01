@@ -11,7 +11,7 @@ interface RegisteredVehicle {
 interface TemporaryAuthorisation { id: number; plateNumber: string; driverName: string; visitorName: string | null; hostPerson: string; purpose: string; receptionContactName: string; status: 'active' | 'revoked' | 'used' | 'expired'; validUntil: string; entriesAllowed: number; entriesUsed: number; }
 interface Movement {
   id: number; plateNumber: string; direction: 'entry' | 'exit'; decision: 'registered' | 'temporary_approved' | 'denied' | 'exit_recorded';
-  driverName: string; visitorName: string | null; hostPerson: string | null; purpose: string | null; occurredAt: string;
+  driverName: string; driverVerified: boolean; visitorName: string | null; hostPerson: string | null; purpose: string | null; occurredAt: string;
 }
 interface Props {
   site: SiteConfig;
@@ -41,7 +41,7 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const [validUntil, setValidUntil] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
   const [movementPlate, setMovementPlate] = useState('');
-  const [driverName, setDriverName] = useState('');
+  const [driverName, setDriverName] = useState('');\n  const [driverVerified, setDriverVerified] = useState(false);
   const [host, setHost] = useState('');
   const [purpose, setPurpose] = useState('');
   const [direction, setDirection] = useState<'entry' | 'exit'>('entry');
@@ -106,11 +106,11 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       const response = await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/movements', {
-        method: 'POST', body: JSON.stringify({ movement: { plateNumber: movementPlate, direction, driverName, hostPerson: host || undefined, purpose: purpose || undefined } }),
+        method: 'POST', body: JSON.stringify({ movement: { plateNumber: movementPlate, direction, driverName, driverVerified, hostPerson: host || undefined, purpose: purpose || undefined } }),
       });
       const result = await response.json() as { authorised?: boolean };
       setNotice(result.authorised ? 'Vehicle movement recorded. Registered vehicle is currently valid.' : 'Vehicle not authorised. Entry must not be granted; the attempt has been recorded.');
-      if (result.authorised && (direction === 'entry' || direction === 'exit')) { setMovementPlate(''); setDriverName(''); setHost(''); setPurpose(''); }
+      if (result.authorised && (direction === 'entry' || direction === 'exit')) { setMovementPlate(''); setDriverName(''); setDriverVerified(false); setHost(''); setPurpose(''); }
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to record vehicle movement.'); }
     finally { setSaving(false); }
@@ -207,13 +207,13 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
           <div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>setDirection('entry')} className={direction==='entry'?buttonClass:secondaryClass}><LogIn size={15}/> Entry</button><button type="button" onClick={()=>setDirection('exit')} className={direction==='exit'?buttonClass:secondaryClass}><LogOut size={15}/> Exit</button></div>
           <label className="block text-xs text-slate-500">Vehicle registration *<input required value={movementPlate} onChange={e=>setMovementPlate(e.target.value.toUpperCase())} className={fieldClass} placeholder="Enter number plate"/></label>
           <label className="block text-xs text-slate-500">Driver name *<input required value={driverName} onChange={e=>setDriverName(e.target.value)} className={fieldClass} placeholder="Confirm driver identity"/></label>
-          <label className="block text-xs text-slate-500">Host / person being visited<input value={host} onChange={e=>setHost(e.target.value)} className={fieldClass}/></label>
+          {direction === 'entry' && <label className="flex items-start gap-2 rounded-lg bg-slate-50 dark:bg-slate-800 p-3 text-xs text-slate-700 dark:text-slate-200"><input type="checkbox" checked={driverVerified} onChange={e=>setDriverVerified(e.target.checked)} className="mt-0.5"/><span>I have checked the driver's identity and confirmed they are permitted to enter. This verification is recorded.</span></label>}\n          <label className="block text-xs text-slate-500">Host / person being visited<input value={host} onChange={e=>setHost(e.target.value)} className={fieldClass}/></label>
           <label className="block text-xs text-slate-500">Purpose<input value={purpose} onChange={e=>setPurpose(e.target.value)} className={fieldClass}/></label>
-          <button disabled={saving || demoMode} className={buttonClass+' w-full'}><CheckCircle2 size={15}/> Record {direction}</button>
+          <button disabled={saving || demoMode || (direction === 'entry' && !driverVerified)} className={buttonClass+' w-full'}><CheckCircle2 size={15}/> Record {direction}</button>
         </form>
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           <div className="border-b border-slate-200 dark:border-slate-800 p-3"><h3 className="font-semibold text-sm">Recent gate movements</h3><p className="text-xs text-slate-500">{onSiteCount} vehicles currently on site (based on loaded movement history)</p></div>
-          <div className="max-h-[420px] overflow-auto divide-y divide-slate-100 dark:divide-slate-800">{movements.length===0?<p className="p-5 text-xs text-slate-500">No vehicle movements recorded.</p>:movements.slice(0,40).map(m=><div key={m.id} className="flex items-start justify-between gap-3 p-3"><div><div className="font-mono text-sm font-semibold">{m.plateNumber}</div><div className="text-xs text-slate-500">{m.driverName} · {m.direction}</div><div className="text-[11px] text-slate-400">{new Date(m.occurredAt).toLocaleString()}</div></div><span className={'shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold '+(m.decision==='denied'?'bg-rose-100 text-rose-700':'bg-emerald-100 text-emerald-700')}>{m.decision==='denied'?'Denied':m.decision==='exit_recorded'?'Exit recorded':'Registered'}</span></div>)}</div>
+          <div className="max-h-[420px] overflow-auto divide-y divide-slate-100 dark:divide-slate-800">{movements.length===0?<p className="p-5 text-xs text-slate-500">No vehicle movements recorded.</p>:movements.slice(0,40).map(m=><div key={m.id} className="flex items-start justify-between gap-3 p-3"><div><div className="font-mono text-sm font-semibold">{m.plateNumber}</div><div className="text-xs text-slate-500">{m.driverName} · {m.direction} · {m.driverVerified ? 'ID checked' : 'Exit record'}</div><div className="text-[11px] text-slate-400">{new Date(m.occurredAt).toLocaleString()}</div></div><span className={'shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold '+(m.decision==='denied'?'bg-rose-100 text-rose-700':'bg-emerald-100 text-emerald-700')}>{m.decision==='denied'?'Denied':m.decision==='exit_recorded'?'Exit recorded':'Registered'}</span></div>)}</div>
         </section>
       </div>
     </div>
