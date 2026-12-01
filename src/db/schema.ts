@@ -120,7 +120,7 @@ export const sites = pgTable(
       .notNull()
       .references(() => users.uid, { onDelete: 'cascade' }),
     companyId: integer('company_id').references(() => companies.id, { onDelete: 'restrict' }),
-    clientId: integer('client_id').references(() => clients.id, { onDelete: 'restrict' }),
+    clientId: integer('client_id'),
     siteId: text('site_id').notNull(),
     name: text('name').notNull(),
     address: text('address').notNull(),
