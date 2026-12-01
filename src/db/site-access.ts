@@ -106,6 +106,6 @@ export async function listAssignedSitesForUser(actorUid: string) {
     .orderBy(sites.name);
 
   return rows.filter((row) =>
-    isSiteRole(row.role) && canPerformSiteAction(row.role, 'view_site_workspace')
+    isSiteRole(row.role) && (canPerformSiteAction(row.role, 'view_site_workspace') || canPerformSiteAction(row.role, 'gatehouse_view'))
   );
 }
