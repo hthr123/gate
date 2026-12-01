@@ -24,6 +24,8 @@ import {
   upsertSensorRecord,
   upsertShiftRecord,
   upsertSiteRecord,
+  upsertVisitorRecord,
+  upsertPassDownLogRecord,
   type WorkspacePayload,
 } from './src/db/operations.ts';
 import type {
@@ -37,6 +39,8 @@ import type {
   SensorNode,
   ShiftAssignment,
   SiteConfig,
+  VisitorRecord,
+  PassDownLogRecord,
 } from './src/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -425,6 +429,38 @@ async function startServer() {
     } catch (error) {
       console.error('PATCH /api/ops/shifts error:', error);
       res.status(500).json({ error: 'Unable to update shift.' });
+    }
+  });
+
+  // Persist visitor check-in, checkout and denial updates.
+  app.post('/api/ops/visitors', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const visitor = req.body?.visitor as VisitorRecord | undefined;
+      if (!visitor || typeof visitor.id !== 'string' || !visitor.id || typeof visitor.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid visitor record.' });
+        return;
+      }
+      await upsertVisitorRecord(req.user!.uid, visitor);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/visitors error:', error);
+      res.status(500).json({ error: 'Unable to save visitor record.' });
+    }
+  });
+
+  // Persist shift handover / pass-down records.
+  app.post('/api/ops/pass-downs', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const record = req.body?.record as PassDownLogRecord | undefined;
+      if (!record || typeof record.id !== 'string' || !record.id || typeof record.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid shift handover record.' });
+        return;
+      }
+      await upsertPassDownLogRecord(req.user!.uid, record);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/pass-downs error:', error);
+      res.status(500).json({ error: 'Unable to save shift handover record.' });
     }
   });
 
