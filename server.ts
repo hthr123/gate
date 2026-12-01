@@ -34,6 +34,7 @@ import {
   createAssignedPassDown,
   acknowledgeAssignedPassDown,
   appendAssignedActivity,
+  updateAssignedGuardTelemetry,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
   upsertCheckpointRecord,
@@ -547,6 +548,70 @@ async function startServer() {
     }
   });
 
+
+
+  // Only assigned site supervisors may change limited guard telemetry/status fields.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/guards/:guardId/telemetry', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const guardId = req.params.guardId;
+      const patch = req.body ?? {};
+      const allowed = new Set(['status', 'batteryPct', 'radioDbm', 'lastCheckInSecAgo', 'posX', 'posY']);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          typeof guardId !== 'string' || !guardId || guardId.length > 128 ||
+          !patch || typeof patch !== 'object' || Array.isArray(patch) ||
+          Object.keys(patch).length === 0 ||
+          Object.keys(patch).some((key) => !allowed.has(key))) {
+        res.status(400).json({ error: 'Invalid guard telemetry update.' });
+        return;
+      }
+      const statuses = ['ON_PATROL', 'STATIONARY', 'OVERDUE_CHECKIN', 'ALERT', 'OFF_DUTY'];
+      if (patch.status !== undefined && !statuses.includes(patch.status)) {
+        res.status(400).json({ error: 'Invalid guard status.' });
+        return;
+      }
+      const ranges: Record<string, [number, number]> = {
+        batteryPct: [0, 100],
+        radioDbm: [-200, 0],
+        lastCheckInSecAgo: [0, 86400],
+        posX: [0, 10000],
+        posY: [0, 10000],
+      };
+      for (const [key, [min, max]] of Object.entries(ranges)) {
+        if (patch[key] !== undefined &&
+            (!Number.isInteger(patch[key]) || patch[key] < min || patch[key] > max)) {
+          res.status(400).json({ error: 'Invalid telemetry value: ' + key });
+          return;
+        }
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'guard_telemetry_write'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors can update guard telemetry.' });
+        return;
+      }
+      await updateAssignedGuardTelemetry(
+        context.ownerUid, req.user!.uid, context.siteId, guardId, patch
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to manage guards at this site.' });
+        return;
+      }
+      if (message.includes('Guard not found')) {
+        res.status(404).json({ error: 'Guard not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned guard telemetry error:', error);
+      res.status(400).json({ error: 'Unable to update guard telemetry.' });
+    }
+  });
 
   // Guards and supervisors can append a constrained activity event to their assigned site.
   app.post('/api/ops/organisations/:companyId/sites/:sitePk/activity', requireAuth, async (req: AuthRequest, res) => {
