@@ -165,7 +165,7 @@ export function ArmoryView({
           </button>
           <button
             type="button"
-            onClick={() => setHandoverModalOpen(true)
+            onClick={() => setHandoverModalOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
           >
             <FileCheck2 className="h-4 w-4 text-emerald-500" />
