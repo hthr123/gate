@@ -55,3 +55,8 @@ test('guard telemetry management is supervisor-only', () => {
   assert.equal(canPerformSiteAction('guard', 'guard_telemetry_write'), false);
   assert.equal(canPerformSiteAction('site_supervisor', 'guard_telemetry_write'), true);
 });
+
+test('incident resolution is supervisor-only', () => {
+  assert.equal(canPerformSiteAction('guard', 'incident_resolve'), false);
+  assert.equal(canPerformSiteAction('site_supervisor', 'incident_resolve'), true);
+});
