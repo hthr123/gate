@@ -39,3 +39,8 @@ Before applying migrations, run `bun run db:check` (or `npm run db:check`) to va
 ## Operational activity actor migration
 
 The additive migration `0006_activity_actor_audit.sql` adds a nullable `activity_logs.actor_uid` reference and backfills existing activity rows with their current `owner_uid`. New owner-scoped activity writes record the authenticated actor UID. This separates record ownership from the person who performed an action, which is required before assigned users can safely write shared-site activity.
+
+
+## Company membership audit migration
+
+The additive migration `0007_company_membership_audit.sql` creates append-only company membership lifecycle events. It records who added/reactivated or revoked a company member, the target UID, assigned role and timestamp. Existing memberships are not rewritten; events begin when the new membership administration endpoints are used. Revoking a membership retains the membership row and event history.
