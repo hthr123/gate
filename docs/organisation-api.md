@@ -20,3 +20,4 @@ Existing operational records continue to use their existing `owner_uid` ownershi
 - `GET /api/organisations/:companyId/currencies` lists enabled and disabled currencies for an active company member.
 - `PUT /api/organisations/:companyId/currencies` replaces the enabled set and default currency. Only company_owner, system_admin and operations_manager memberships may update it.
 - `POST /api/organisations` accepts `supportedCurrencies` alongside `defaultCurrency`; the default must be included in the supported set.
+- `GET /api/organisations/:companyId/sites` lists sites linked to the company, including their current client assignment.
