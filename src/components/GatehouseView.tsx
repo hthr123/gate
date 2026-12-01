@@ -14,10 +14,12 @@ interface Props {
   onCheckOutVisitor: (visitorId: string) => void;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
   demoMode?: boolean;
+  vehicleLookupUrl?: string;
+  vehicleMovementUrl?: string;
 }
 const inputClass = 'w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-3 text-base text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500';
 const actionClass = 'inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50';
-export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor, authedFetch, demoMode = false }: Props) {
+export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor, authedFetch, demoMode = false, vehicleLookupUrl, vehicleMovementUrl }: Props) {
   const [plate, setPlate] = useState('');
   const [driver, setDriver] = useState('');
   const [driverVerified, setDriverVerified] = useState(false);
@@ -40,7 +42,7 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
   const lookupVehicle = async () => {
     setBusy(true); setError(''); setMessage(''); setVehicle(null); setVehicleChecked(false);
     try {
-      const response = await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '?search=' + encodeURIComponent(plate));
+      const response = await authedFetch(vehicleLookupUrl ?? ('/api/ops/vehicles/' + encodeURIComponent(site.id)) + '?search=' + encodeURIComponent(plate));
       const data = await response.json() as { vehicles?: GateVehicle[] };
       const normal = plate.trim().toUpperCase().replace(/[\s-]+/g, '');
       const match = (data.vehicles ?? []).find(v => v.plateNumber.trim().toUpperCase().replace(/[\s-]+/g, '') === normal);
@@ -54,7 +56,7 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
   const recordMovement = async (direction: 'entry' | 'exit') => {
     setBusy(true); setError(''); setMessage('');
     try {
-      const response = await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/movements', {
+      const response = await authedFetch(vehicleMovementUrl ?? ('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/movements'), {
         method: 'POST',
         body: JSON.stringify({ movement: { plateNumber: plate, direction, driverName: driver, driverVerified: direction === 'entry' ? driverVerified : false, hostPerson: host || undefined, purpose: purpose || undefined } }),
       });
