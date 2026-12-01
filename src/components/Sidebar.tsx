@@ -34,6 +34,7 @@ interface SidebarProps {
   isSimulating: boolean;
   onToggleSimulation: () => void;
   onResetDemo: () => void;
+  allowDemoReset?: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
   mobileOpen: boolean;
@@ -58,6 +59,7 @@ export function Sidebar({
   isSimulating,
   onToggleSimulation,
   onResetDemo,
+  allowDemoReset = true,
   isDark,
   onToggleTheme,
   mobileOpen,
@@ -207,16 +209,18 @@ export function Sidebar({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={onResetDemo}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors whitespace-nowrap"
-        >
-          <span className="flex items-center gap-2">
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Shift Data</span>
-          </span>
-        </button>
+        {allowDemoReset && (
+          <button
+            type="button"
+            onClick={onResetDemo}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset Shift Data</span>
+            </span>
+          </button>
+        )}
 
         <div className="pt-2 mt-1 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 px-2">
           <div className="min-w-0">
