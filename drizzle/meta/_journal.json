@@ -85,6 +85,13 @@
       "when": 1796083211000,
       "tag": "0012_gatehouse_operator_role",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796083212000,
+      "tag": "0013_checkpoint_credentials",
+      "breakpoints": true
     }
   ]
 }
