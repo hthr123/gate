@@ -266,6 +266,24 @@ export const checkpoints = pgTable(
   ]
 );
 
+
+export const checkpointCredentials = pgTable(
+  'checkpoint_credentials',
+  {
+    id: serial('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+    siteId: text('site_id').notNull(),
+    checkpointId: text('checkpoint_id').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    createdByUid: text('created_by_uid').references(() => users.uid, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    revokedAt: timestamp('revoked_at'),
+  },
+  (table) => [
+    index('checkpoint_credentials_owner_site_checkpoint_idx').on(table.ownerUid, table.siteId, table.checkpointId),
+  ]
+);
+
 export const incidents = pgTable(
   'incidents',
   {
