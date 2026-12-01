@@ -1,8 +1,8 @@
 /**
  * Organisation and access-control domain types for Watchpost.
  *
- * These are application types only. Database tables, migrations and
- * server-side authorization are introduced in subsequent Phase 1 steps.
+ * Shared application types for the organisation and access-control domain.
+ * Database constraints and server-side checks remain authoritative.
  */
 
 export type CompanyId = number;
