@@ -1628,29 +1628,37 @@ export default function App() {
       status: 'ACTIVE',
     };
 
+    // Demo sites may include illustrative starter records. Authenticated sites
+    // must begin empty so no fabricated guard, checkpoint, sensor or shift is
+    // presented as real company activity.
+    const starterGuards = authUser ? [] : [starterGuard];
+    const initialCheckpoints = authUser ? [] : starterCheckpoints;
+    const starterSensors = authUser ? [] : [starterSensor];
+    const starterShifts = authUser ? [] : [starterShift];
+
     setSites((prev) => ({ ...prev, [newId]: newSite }));
-    setGuards((prev) => [...prev, starterGuard]);
-    setCheckpoints((prev) => [...prev, ...starterCheckpoints]);
-    setSensors((prev) => [...prev, starterSensor]);
-    setShifts((prev) => [...prev, starterShift]);
+    if (starterGuards.length) setGuards((prev) => [...prev, ...starterGuards]);
+    if (initialCheckpoints.length) setCheckpoints((prev) => [...prev, ...initialCheckpoints]);
+    if (starterSensors.length) setSensors((prev) => [...prev, ...starterSensors]);
+    if (starterShifts.length) setShifts((prev) => [...prev, ...starterShifts]);
     setActiveSiteId(newId);
-    setSelectedGuardId(guardId);
+    setSelectedGuardId(authUser ? null : guardId);
     setSelectedCheckpointId(null);
 
     void authedFetch('/api/ops/sites', {
       method: 'PUT',
       body: JSON.stringify({
         site: newSite,
-        starterGuards: [starterGuard],
-        starterCheckpoints,
-        starterSensors: [starterSensor],
-        starterShifts: [starterShift],
+        starterGuards,
+        starterCheckpoints: initialCheckpoints,
+        starterSensors,
+        starterShifts,
       }),
     }).catch(console.error);
 
-    void saveUserWorkspacePrefs(authUser.uid, { activeSiteId: newId }).catch(
-      console.error
-    );
+    if (authUser) {
+      void saveUserWorkspacePrefs(authUser.uid, { activeSiteId: newId }).catch(console.error);
+    }
   };
 
   const handleFetchSiteBriefing = async (coords?: {
