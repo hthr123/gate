@@ -20,6 +20,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type { MapsPlaceLink, SiteMapsBriefing } from '../types';
+import { isDemoPreviewEnabled } from './demo-mode';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -91,10 +92,10 @@ async function testConnection() {
   }
 }
 
-const isDemoPreview =
-  import.meta.env.VITE_DEMO_MODE === 'true' &&
-  typeof window !== 'undefined' &&
-  window.location.hostname === 'watchpost-web-preview-preview.up.railway.app';
+const isDemoPreview = isDemoPreviewEnabled(
+  import.meta.env.VITE_DEMO_MODE,
+  typeof window === 'undefined' ? undefined : window.location.hostname
+);
 
 if (!isDemoPreview) {
   void testConnection();
