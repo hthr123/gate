@@ -24,3 +24,25 @@ Shared operational access must remain disabled until the complete read/write rou
 - Assignment management UI: implemented in the Organisation screen for company administrators.
 - Shared operational access: not implemented.
 - Database migration: existing `site_assignments` table is part of the earlier additive organisation migration; migration execution remains a separate deployment step.
+
+## Planned site role policy
+
+The least-privilege action matrix is defined in `src/db/site-access-policy.ts` and covered by `src/db/site-access-policy.test.ts`. It is a policy definition and regression-tested contract, not yet an authorization middleware for operational routes.
+
+| Action | Guard | Site supervisor |
+|---|---:|---:|
+| View assigned site workspace | Yes | Yes |
+| Scan checkpoints | Yes | Yes |
+| Create incident reports | Yes | Yes |
+| Visitor check-in / check-out | Yes | Yes |
+| Create shift pass-down | Yes | Yes |
+| Append activity entries | Yes | Yes |
+| Guard telemetry updates | No | Yes |
+| Configure checkpoints | No | Yes |
+| Resolve incidents | No | Yes |
+| Manage sensors and alerts | No | Yes |
+| Manage shifts and visitor records | No | Yes |
+| Acknowledge pass-down records | No | Yes |
+| Manage armory and Maps briefings | No | Yes |
+
+Company-wide configuration, company memberships, client administration, currency settings, site ownership and destructive workspace restore are not granted by either site role. The role policy must be enforced server-side for every route and every record query before shared-site access is enabled.
