@@ -373,6 +373,8 @@ export default function App() {
           if (ws.pushAlerts) setPushAlerts(ws.pushAlerts);
           if (ws.shifts?.length) setShifts(ws.shifts);
           if (ws.activity?.length) setActivity(ws.activity);
+          if (ws.visitors) setVisitors(ws.visitors);
+          if (ws.passDownLogs) setPassDownLogs(ws.passDownLogs);
           if (ws.briefings) {
             setSiteBriefings((prev) => ({ ...ws.briefings, ...prev }));
           }
@@ -967,6 +969,11 @@ export default function App() {
     };
 
     setVisitors((prev) => [newVisitor, ...prev]);
+    if (authUser) {
+      void authedFetch('/api/ops/visitors', {
+        method: 'POST', body: JSON.stringify({ visitor: newVisitor }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -981,13 +988,15 @@ export default function App() {
     const target = visitors.find((v) => v.id === visitorId);
     if (!target) return;
 
-    setVisitors((prev) =>
-      prev.map((v) =>
-        v.id === visitorId
-          ? { ...v, status: 'CHECKED_OUT', checkedOutAt: formatClockNow() }
-          : v
-      )
-    );
+    const checkedOutVisitor: VisitorRecord = {
+      ...target, status: 'CHECKED_OUT', checkedOutAt: formatClockNow(),
+    };
+    setVisitors((prev) => prev.map((v) => v.id === visitorId ? checkedOutVisitor : v));
+    if (authUser) {
+      void authedFetch('/api/ops/visitors', {
+        method: 'POST', body: JSON.stringify({ visitor: checkedOutVisitor }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1002,17 +1011,17 @@ export default function App() {
     const target = visitors.find((v) => v.id === visitorId);
     if (!target) return;
 
-    setVisitors((prev) =>
-      prev.map((v) =>
-        v.id === visitorId
-          ? {
-              ...v,
-              status: 'DENIED_ENTRY',
-              notes: `${v.notes ? v.notes + ' | ' : ''}Access Denied: ${reason ?? 'Security refusal'}`,
-            }
-          : v
-      )
-    );
+    const deniedVisitor: VisitorRecord = {
+      ...target,
+      status: 'DENIED_ENTRY',
+      notes: `${target.notes ? target.notes + ' | ' : ''}Access Denied: ${reason ?? 'Security refusal'}`,
+    };
+    setVisitors((prev) => prev.map((v) => v.id === visitorId ? deniedVisitor : v));
+    if (authUser) {
+      void authedFetch('/api/ops/visitors', {
+        method: 'POST', body: JSON.stringify({ visitor: deniedVisitor }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1033,6 +1042,11 @@ export default function App() {
     };
 
     setPassDownLogs((prev) => [newLog, ...prev]);
+    if (authUser) {
+      void authedFetch('/api/ops/pass-downs', {
+        method: 'POST', body: JSON.stringify({ record: newLog }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
