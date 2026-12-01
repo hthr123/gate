@@ -26,12 +26,24 @@ interface OrganisationViewProps {
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50';
 
+const CURRENCY_OPTIONS = [
+  { code: 'USD', label: 'US Dollar' },
+  { code: 'ZWG', label: 'Zimbabwe Gold (ZiG)' },
+  { code: 'ZAR', label: 'South African Rand' },
+  { code: 'BWP', label: 'Botswana Pula' },
+  { code: 'GBP', label: 'Pound Sterling' },
+  { code: 'EUR', label: 'Euro' },
+];
+
 export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [currency, setCurrency] = useState('USD');
+  const [supportedCurrencies, setSupportedCurrencies] = useState<string[]>(['USD']);
+  const [companyCurrencies, setCompanyCurrencies] = useState<string[]>(['USD']);
+  const [companyDefaultCurrency, setCompanyDefaultCurrency] = useState('USD');
   const [clientName, setClientName] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [selectedSiteId, setSelectedSiteId] = useState('');
@@ -81,6 +93,23 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
 
   useEffect(() => { void loadClients(); }, [loadClients]);
 
+  useEffect(() => {
+    if (!selectedCompanyId) { setCompanyCurrencies([]); return; }
+    let cancelled = false;
+    void authFetch(`/api/organisations/${selectedCompanyId}/currencies`)
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unable to load currencies.');
+        const rows = Array.isArray(data.currencies) ? data.currencies as { currencyCode: string; isEnabled: boolean; isDefault: boolean }[] : [];
+        if (cancelled) return;
+        const enabled = rows.filter((row) => row.isEnabled).map((row) => row.currencyCode);
+        setCompanyCurrencies(enabled);
+        setCompanyDefaultCurrency(rows.find((row) => row.isDefault)?.currencyCode ?? selectedCompany?.defaultCurrency ?? enabled[0] ?? 'USD');
+      })
+      .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load currencies.'); });
+    return () => { cancelled = true; };
+  }, [authFetch, selectedCompanyId, selectedCompany?.defaultCurrency]);
+
   const submitCompany = async (event: FormEvent) => {
     event.preventDefault();
     if (!companyName.trim()) return;
@@ -88,7 +117,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
     try {
       const response = await authFetch('/api/organisations', {
         method: 'POST',
-        body: JSON.stringify({ name: companyName.trim(), defaultCurrency: currency }),
+        body: JSON.stringify({ name: companyName.trim(), defaultCurrency: currency, supportedCurrencies }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to create company.');
@@ -116,6 +145,24 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
       setNotice('Client organisation created.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create client.');
+    } finally { setBusy(false); }
+  };
+
+  const saveCompanyCurrencies = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedCompanyId || !companyCurrencies.length || !companyCurrencies.includes(companyDefaultCurrency)) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await authFetch(`/api/organisations/${selectedCompanyId}/currencies`, {
+        method: 'PUT',
+        body: JSON.stringify({ currencies: companyCurrencies, defaultCurrency: companyDefaultCurrency }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to save currencies.');
+      setNotice('Company currency settings saved.');
+      setCompanyCurrencies((data.currencies ?? []).filter((row: { isEnabled: boolean }) => row.isEnabled).map((row: { currencyCode: string }) => row.currencyCode));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save currencies.');
     } finally { setBusy(false); }
   };
 
