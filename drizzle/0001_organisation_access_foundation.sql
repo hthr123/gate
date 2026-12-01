@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS clients (
   updated_at timestamp NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS clients_company_name_idx ON clients (company_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS clients_id_company_idx ON clients (id, company_id);
 
 CREATE TABLE IF NOT EXISTS company_memberships (
   id serial PRIMARY KEY,
@@ -49,7 +50,12 @@ CREATE TABLE IF NOT EXISTS client_memberships (
 );
 
 ALTER TABLE sites ADD COLUMN IF NOT EXISTS company_id integer REFERENCES companies(id) ON DELETE RESTRICT;
-ALTER TABLE sites ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE RESTRICT;
+ALTER TABLE sites ADD COLUMN IF NOT EXISTS client_id integer;
+DO $ BEGIN
+  ALTER TABLE sites ADD CONSTRAINT sites_client_company_fk
+    FOREIGN KEY (client_id, company_id) REFERENCES clients(id, company_id) ON DELETE RESTRICT;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $;
 CREATE INDEX IF NOT EXISTS sites_company_client_idx ON sites (company_id, client_id);
 
 CREATE TABLE IF NOT EXISTS site_assignments (
