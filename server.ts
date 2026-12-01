@@ -31,6 +31,8 @@ import {
   createAssignedIncidentRecord,
   checkInAssignedVisitor,
   checkOutAssignedVisitor,
+  createAssignedPassDown,
+  acknowledgeAssignedPassDown,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
   upsertCheckpointRecord,
@@ -868,6 +870,52 @@ async function startServer() {
     }
   });
 
+  // Guards and supervisors may submit a new pass-down for their assigned site.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/pass-downs', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const input = req.body?.record;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !input || typeof input !== 'object') { res.status(400).json({ error: 'Invalid shift handover details.' }); return; }
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'pass_down_create');
+      const record = await createAssignedPassDown(context.ownerUid, req.user!.uid, context.siteId, input);
+      res.status(201).json({ ok: true, record });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to submit handovers at this site.' }); return;
+      }
+      if (message.toLowerCase().includes('duplicate') || message.toLowerCase().includes('unique constraint')) {
+        res.status(409).json({ error: 'This handover identifier already exists.' }); return;
+      }
+      console.error('POST assigned pass-down error:', error);
+      res.status(400).json({ error: 'Unable to submit shift handover.' });
+    }
+  });
+
+  // Only site supervisors may acknowledge an assigned-site handover.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/pass-downs/:passDownId/acknowledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const passDownId = String(req.params.passDownId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(sitePk) || sitePk <= 0 || !passDownId.trim()) {
+        res.status(400).json({ error: 'Invalid handover identifier.' }); return;
+      }
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'pass_down_acknowledge');
+      await acknowledgeAssignedPassDown(context.ownerUid, req.user!.uid, context.siteId, passDownId);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may acknowledge handovers.' }); return;
+      }
+      if (message.includes('Handover not found')) { res.status(404).json({ error: 'Handover not found or already acknowledged.' }); return; }
+      console.error('POST assigned pass-down acknowledgement error:', error);
+      res.status(400).json({ error: 'Unable to acknowledge shift handover.' });
+    }
+  });
   // Persist shift handover / pass-down records.
   app.post('/api/ops/pass-downs', requireAuth, async (req: AuthRequest, res) => {
     try {
