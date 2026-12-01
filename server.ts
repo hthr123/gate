@@ -316,6 +316,8 @@ async function startServer() {
         return;
       }
 
+      // Authorize before querying Firebase by email to prevent account-existence probing.
+      await listSiteAssignmentsForCompany(req.user!.uid, companyId);
       const firebaseUser = await adminAuth.getUserByEmail(email);
       if (!firebaseUser.emailVerified) {
         res.status(400).json({ error: 'The user must verify their email before being assigned.' });
