@@ -502,7 +502,7 @@ export const vehicleMovements = pgTable(
   (table) => [
     index('vehicle_movements_owner_site_time_idx').on(table.ownerUid, table.siteId, table.occurredAt),
     check('vehicle_movements_direction_check', sql`${table.direction} IN ('entry', 'exit')`),
-    check('vehicle_movements_decision_check', sql`${table.decision} IN ('registered', 'temporary_approved', 'denied')`),
+    check('vehicle_movements_decision_check', sql`${table.decision} IN ('registered', 'temporary_approved', 'denied', 'exit_recorded')`),
   ]
 );
 
