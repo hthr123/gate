@@ -20,6 +20,8 @@ const allActions: SiteOperationalAction[] = [
   'pass_down_acknowledge',
   'armory_manage',
   'maps_briefing_manage',
+  'vehicle_gate',
+  'vehicle_manage',
 ];
 
 test('site role validator accepts only supported site roles', () => {
@@ -39,6 +41,7 @@ test('guards receive only field-operational actions', () => {
     'visitor_check_out',
     'pass_down_create',
     'activity_append',
+    'vehicle_gate',
   ]);
   for (const action of allActions) {
     assert.equal(canPerformSiteAction('guard', action), allowed.has(action), action);
@@ -69,4 +72,11 @@ test('sensor management is supervisor-only', () => {
 test('alert management is supervisor-only', () => {
   assert.equal(canPerformSiteAction('guard', 'alert_manage'), false);
   assert.equal(canPerformSiteAction('site_supervisor', 'alert_manage'), true);
+});
+
+test('guards can perform gate vehicle checks but only supervisors can administer vehicle approvals', () => {
+  assert.equal(canPerformSiteAction('guard', 'vehicle_gate'), true);
+  assert.equal(canPerformSiteAction('guard', 'vehicle_manage'), false);
+  assert.equal(canPerformSiteAction('site_supervisor', 'vehicle_gate'), true);
+  assert.equal(canPerformSiteAction('site_supervisor', 'vehicle_manage'), true);
 });
