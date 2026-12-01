@@ -580,7 +580,7 @@ async function startServer() {
         res.status(403).json({ error: 'Only site supervisors may provision checkpoint tags.' }); return;
       }
       const result = await rotateCheckpointCredential(
-        context.ownerUid, req.user!.uid, context.siteId, checkpointId, method
+        context.ownerUid, req.user!.uid, context.siteId, checkpointId
       );
       res.status(201).json({
         credential: result.credential,
@@ -629,7 +629,7 @@ async function startServer() {
         return;
       }
       await recordAssignedCheckpointScan(
-        context.ownerUid, req.user!.uid, context.siteId, checkpointId
+        context.ownerUid, req.user!.uid, context.siteId, checkpointId, method
       );
       res.json({ ok: true, actorUid: req.user!.uid });
     } catch (error) {
