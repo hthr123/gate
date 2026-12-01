@@ -34,7 +34,7 @@ interface SiteAssignmentOption {
   userUid: string;
   email: string;
   displayName?: string | null;
-  role: 'site_supervisor' | 'guard';
+  role: 'site_supervisor' | 'guard' | 'gatehouse_operator';
   status: string;
   assignedAt: string;
 }
@@ -554,9 +554,10 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
                 </select>
               </label>
               <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Role
-                <select className={inputClass + ' mt-1'} value={assignmentRole} onChange={(e) => setAssignmentRole(e.target.value as 'site_supervisor' | 'guard')}>
+                <select className={inputClass + ' mt-1'} value={assignmentRole} onChange={(e) => setAssignmentRole(e.target.value as 'site_supervisor' | 'guard' | 'gatehouse_operator')}>
                   <option value="guard">Guard</option>
                   <option value="site_supervisor">Site supervisor</option>
+                  <option value="gatehouse_operator">Gatehouse / reception operator</option>
                 </select>
               </label>
               <div className="flex items-end"><button className={buttonClass} disabled={busy || !assignmentSitePk || !assignmentEmail.trim()}><Plus className="h-4 w-4" /> Assign</button></div>
