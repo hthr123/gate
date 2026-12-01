@@ -64,6 +64,13 @@
       "when": 1796083208000,
       "tag": "0009_temporary_vehicle_authorisations",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796083209000,
+      "tag": "0010_vehicle_driver_verification",
+      "breakpoints": true
     }
   ]
 }
