@@ -5,7 +5,7 @@ Watchpost now has an administrative API for recording which existing, verified a
 ## Endpoints
 
 - `GET /api/organisations/:companyId/site-assignments` — lists assignments for company sites.
-- `POST /api/organisations/:companyId/sites/:siteId/assignments` — assigns an existing Firebase user by verified email. The role must be `site_supervisor` or `guard`.
+- `POST /api/organisations/:companyId/sites/:sitePk/assignments` — assigns an existing Firebase user by verified email. The route uses the immutable database `sitePk` rather than the display `siteId`, avoiding ambiguity where different site owners happen to reuse a site identifier. The role must be `site_supervisor` or `guard`.
 - `DELETE /api/organisations/:companyId/site-assignments/:assignmentId` — revokes an active assignment without deleting its history row.
 - `GET /api/organisations/:companyId/site-assignment-events` — returns the latest 200 assignment/revocation events for company administrators.
 
