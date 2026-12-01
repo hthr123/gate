@@ -95,6 +95,7 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'watchpost_console_v1';
+const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
 
 function getDefaultState(): PersistedState {
   return {
@@ -225,6 +226,20 @@ export default function App() {
   // Helper to perform authenticated API calls using in-memory Firebase ID token
   const authedFetch = useCallback(
     async (input: string, init: RequestInit = {}) => {
+      if (DEMO_MODE) {
+        const path = typeof input === 'string' ? input : input.toString();
+        let payload: Record<string, unknown> = { ok: true };
+        if (path.endsWith('/api/organisations')) payload = { companies: [] };
+        else if (/\/api\/organisations\/\d+\/clients$/.test(path)) payload = { clients: [] };
+        else if (/\/api\/organisations\/\d+\/currencies$/.test(path)) payload = { currencies: [] };
+        else if (/\/api\/organisations\/\d+\/sites$/.test(path)) payload = { sites: [] };
+        else if (/\/site-assignments$/.test(path)) payload = { assignments: [] };
+        else if (/\/site-assignment-events$/.test(path)) payload = { events: [] };
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       const currentUser = auth.currentUser;
       if (!currentUser) {
         throw new Error('Authentication required');
@@ -266,6 +281,13 @@ export default function App() {
 
   // Firebase Auth listener + Firestore subscriptions + Cloud SQL workspace hydration
   useEffect(() => {
+    if (DEMO_MODE) {
+      setAuthUser(null);
+      setAuthReady(true);
+      setIsSimulating(true);
+      return;
+    }
+
     let unsubPrefs: (() => void) | undefined;
     let unsubBriefings: (() => void) | undefined;
     let cancelled = false;
@@ -564,7 +586,7 @@ export default function App() {
 
   // Live Patrol Simulation Tick (1s interval)
   useEffect(() => {
-    if (!isSimulating || !authUser) return;
+    if (!isSimulating || (!authUser && !DEMO_MODE)) return;
 
     const timer = window.setInterval(() => {
       const scannedEvents: {
@@ -713,7 +735,7 @@ export default function App() {
     );
   }
 
-  if (!authUser) {
+  if (!authUser && !DEMO_MODE) {
     return <AuthGate />;
   }
 
@@ -1700,7 +1722,7 @@ export default function App() {
     });
     const briefing = (await res.json()) as SiteMapsBriefing;
     setSiteBriefings((prev) => ({ ...prev, [activeSite.id]: briefing }));
-    await saveSiteBriefingToFirestore(authUser.uid, briefing);
+    if (authUser) await saveSiteBriefingToFirestore(authUser.uid, briefing);
   };
 
   const handleVerifyAddressWithMaps = async (payload: {
@@ -1748,17 +1770,17 @@ export default function App() {
   const handleToggleTheme = () => {
     const nextDark = !isDark;
     setIsDark(nextDark);
-    void saveUserWorkspacePrefs(authUser.uid, { isDark: nextDark }).catch(
-      console.error
-    );
+    if (authUser) {
+      void saveUserWorkspacePrefs(authUser.uid, { isDark: nextDark }).catch(console.error);
+    }
   };
 
   const handleToggleAutoSensorSim = () => {
     const nextAuto = !autoSensorSim;
     setAutoSensorSim(nextAuto);
-    void saveUserWorkspacePrefs(authUser.uid, { autoSensorSim: nextAuto }).catch(
-      console.error
-    );
+    if (authUser) {
+      void saveUserWorkspacePrefs(authUser.uid, { autoSensorSim: nextAuto }).catch(console.error);
+    }
   };
 
   const handleToggleSensorArmed = (sensorId: string) => {
@@ -1798,6 +1820,11 @@ export default function App() {
       authedFetch={authedFetch}
     >
       <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        {DEMO_MODE && (
+          <div className="bg-amber-100 border-b border-amber-300 px-4 py-2 text-center text-xs font-semibold text-amber-950 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200">
+            DEMO PREVIEW — sample data only; changes stay in this browser and are not saved to a company database.
+          </div>
+        )}
         {mapsQuotaExceeded && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
             <span>
