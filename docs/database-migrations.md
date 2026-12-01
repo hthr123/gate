@@ -23,3 +23,9 @@ The armory inventory and handover tables are introduced separately in `drizzle/0
 The visitor and pass-down tables already existed in the application schema. This release adds owner-scoped hydration and write operations for those tables without changing their existing structure. Armory persistence adds two new tables and owner-scoped indexes; it does not import demo weapons into authenticated accounts.
 
 When preparing a development database, review both numbered migrations and apply them in journal order. Do not run migrations against production until a backed-up development database has been migrated and verified.
+
+## Configurable company currencies
+
+The currency configuration is introduced additively in `0003_company_currencies.sql`. Existing companies receive their current `default_currency` as their initial enabled currency; no financial or operational records are rewritten. `0004_company_currency_default_constraint.sql` enforces at most one default currency per company at the database level.
+
+Company administrators can enable or disable supported currency codes and select one default currency through the authenticated organisation API. Disabled currency rows are retained rather than deleted so prior configuration can be audited.
