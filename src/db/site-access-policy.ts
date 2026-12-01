@@ -22,7 +22,9 @@ export type SiteOperationalAction =
   | 'visitor_manage'
   | 'pass_down_acknowledge'
   | 'armory_manage'
-  | 'maps_briefing_manage';
+  | 'maps_briefing_manage'
+  | 'vehicle_gate'
+  | 'vehicle_manage';
 
 const GUARD_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'view_site_workspace',
@@ -32,6 +34,7 @@ const GUARD_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'visitor_check_out',
   'pass_down_create',
   'activity_append',
+  'vehicle_gate',
 ]);
 
 const SUPERVISOR_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
@@ -46,6 +49,7 @@ const SUPERVISOR_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'pass_down_acknowledge',
   'armory_manage',
   'maps_briefing_manage',
+  'vehicle_manage',
 ]);
 
 export function isSiteRole(value: unknown): value is SiteRole {
