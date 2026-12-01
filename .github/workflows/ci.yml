@@ -22,6 +22,8 @@ jobs:
           bun-version: latest
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Check migration journal consistency
+        run: bun run db:check
       - name: TypeScript validation
         run: bun run lint
       - name: Production build
