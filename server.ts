@@ -26,7 +26,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
-import { listRegisteredVehicles, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements } from './src/db/vehicles.ts';
+import { listRegisteredVehicles, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
@@ -907,6 +907,37 @@ async function startServer() {
     }
   });
 
+
+  app.get('/api/ops/vehicles/:siteId/temporary-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const records = await listTemporaryVehicleAuthorisations(req.user!.uid, String(req.params.siteId));
+      res.json({ authorisations: records });
+    } catch (error) {
+      console.error('GET temporary vehicle authorisations error:', error);
+      res.status(404).json({ error: 'Unable to load temporary vehicle approvals.' });
+    }
+  });
+
+  app.post('/api/ops/vehicles/:siteId/temporary-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const record = await createTemporaryVehicleAuthorisation(req.user!.uid, req.user!.uid, String(req.params.siteId), req.body?.authorisation ?? {});
+      res.status(201).json({ authorisation: record });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to record reception approval.' });
+    }
+  });
+
+  app.delete('/api/ops/vehicles/:siteId/temporary-authorisations/:authorisationId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.authorisationId);
+      if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Invalid authorisation ID.' }); return; }
+      const record = await revokeTemporaryVehicleAuthorisation(req.user!.uid, String(req.params.siteId), id);
+      res.json({ authorisation: record });
+    } catch (error) {
+      res.status(404).json({ error: 'Active temporary approval not found.' });
+    }
+  });
+
   app.get('/api/ops/vehicles/:siteId/movements', requireAuth, async (req: AuthRequest, res) => {
     try {
       const movements = await listVehicleMovements(req.user!.uid, String(req.params.siteId));
@@ -1238,6 +1269,43 @@ async function startServer() {
         res.status(403).json({ error: 'You are not authorised to view vehicle history at this site.' }); return;
       }
       res.status(400).json({ error: 'Unable to load vehicle movement history.' });
+    }
+  });
+
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_gate');
+      const authorisations = await listTemporaryVehicleAuthorisations(context.ownerUid, context.siteId);
+      res.json({ authorisations });
+    } catch {
+      res.status(403).json({ error: 'You are not authorised to view temporary vehicle approvals.' });
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage');
+      const authorisation = await createTemporaryVehicleAuthorisation(context.ownerUid, req.user!.uid, context.siteId, req.body?.authorisation ?? {});
+      res.status(201).json({ authorisation });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may record reception approval.' }); return;
+      }
+      res.status(400).json({ error: message || 'Unable to record reception approval.' });
+    }
+  });
+
+  app.delete('/api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations/:authorisationId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage');
+      const id = Number(req.params.authorisationId);
+      if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Invalid authorisation ID.' }); return; }
+      const authorisation = await revokeTemporaryVehicleAuthorisation(context.ownerUid, context.siteId, id);
+      res.json({ authorisation });
+    } catch {
+      res.status(403).json({ error: 'Unable to revoke temporary vehicle approval.' });
     }
   });
 
