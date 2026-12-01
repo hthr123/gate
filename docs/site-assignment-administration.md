@@ -16,7 +16,7 @@ All endpoints require a Firebase-authenticated caller with an active `company_ow
 
 **Site assignments now grant one narrowly scoped read capability, not general operational access.** The new `GET /api/ops/organisations/:companyId/sites/:sitePk/workspace` route resolves the exact site assignment and returns only that site's workspace records, using the resolved data-owner UID plus site ID. It does not accept a caller-supplied owner UID or arbitrary site ID. Guard responses exclude armory inventory and handovers; site supervisors receive those records. The route returns `operationalAccessEnabled: true` for this read capability only. Assignment creation/listing and the assigned-site directory continue to report `operationalAccessEnabled: false` because they do not themselves return operational records.
 
-**All operational writes remain owner-scoped.** Assigned users must not use the existing bootstrap or owner-scoped write endpoints to change the owner's workspace. Checkpoint scans, incident creation, visitor actions, pass-down creation, activity append, telemetry and supervisor management writes are not yet enabled for assigned users. The existing owner workspace endpoint remains restricted to the authenticated owner UID. Do not enable write access in the UI until each write route enforces the action matrix, resolves the exact site primary key, stores the owner's UID separately from the actor UID, and has cross-company/site isolation tests.
+**Assigned writes are being enabled narrowly, not through the legacy owner-scoped endpoints.** Two dedicated endpoints are now available: `POST /api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/scan` and `POST /api/ops/organisations/:companyId/sites/:sitePk/incidents`. Both resolve the exact site primary key and enforce the `checkpoint_scan` or `incident_create` role action. Checkpoint scans update only scan fields on an existing checkpoint, not its configuration. Incident creation always forces `OPEN`, uses a server timestamp, and is insert-only so an assigned user cannot overwrite an existing incident or self-assign it to another guard. Both append an activity record with the site owner's UID as data owner and authenticated Firebase UID as actor. Other assigned-user writes (visitor actions, pass-downs, activity append, telemetry and supervisor management) remain disabled. Legacy owner endpoints and bootstrap remain owner-scoped.
 
 ## Rollout status
 
@@ -27,7 +27,7 @@ All endpoints require a Firebase-authenticated caller with an active `company_ow
 - Owner-aware assigned-site context resolver: implemented and used by the assigned-site workspace read route.
 - Authenticated assigned-site directory endpoint: implemented; it returns site metadata only and explicitly reports `operationalAccessEnabled: false`.
 - Assigned-site operational reads: one exact-site workspace read endpoint is implemented; guard responses omit armory data.
-- Assigned-site operational writes: not implemented; existing writes and bootstrap remain owner-scoped.
+- Assigned-site writes: checkpoint scan and incident creation are enabled through dedicated role-checked endpoints; visitor, pass-down, telemetry, alert, shift, sensor, armory and configuration writes remain owner-scoped.
 - Database migration: existing `site_assignments` table is part of the earlier additive organisation migration; migration execution remains a separate deployment step.
 
 ## Planned site role policy
