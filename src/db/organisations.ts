@@ -348,6 +348,7 @@ export async function listSitesForCompany(userUid: string, companyId: number) {
   if (!membership) throw new Error('You do not have access to this company.');
 
   return db.select({
+    sitePk: sites.pk,
     siteId: sites.siteId,
     name: sites.name,
     address: sites.address,
@@ -381,6 +382,7 @@ export async function listSiteAssignmentsForCompany(userUid: string, companyId: 
 
   return db.select({
     id: siteAssignments.id,
+    sitePk: sites.pk,
     siteId: sites.siteId,
     siteName: sites.name,
     userUid: users.uid,
@@ -442,13 +444,13 @@ export async function listSiteAssignmentEventsForCompany(userUid: string, compan
 export async function assignUserToCompanySite(
   actorUid: string,
   companyId: number,
-  siteId: string,
+  sitePk: number,
   targetUid: string,
   role: 'site_supervisor' | 'guard'
 ) {
   if (
     !Number.isSafeInteger(companyId) || companyId <= 0 ||
-    !siteId.trim() || siteId.length > 160 || !targetUid ||
+    !Number.isSafeInteger(sitePk) || sitePk <= 0 || !targetUid ||
     !isSiteRole(role)
   ) throw new Error('Invalid site assignment details.');
 
@@ -469,7 +471,7 @@ export async function assignUserToCompanySite(
       .from(sites)
       .where(and(
         eq(sites.companyId, companyId),
-        eq(sites.siteId, siteId.trim()),
+        eq(sites.pk, sitePk),
       )).limit(1);
     if (!site) throw new Error('Site not found in this company.');
 
