@@ -72,6 +72,16 @@ function assertPayloadSiteReferences(payload: WorkspacePayload): void {
   if (records.some((record) => !siteIds.has(record.siteId))) {
     throw new Error('Workspace contains records referencing an unknown site.');
   }
+  for (const weapon of payload.armoryWeapons ?? []) {
+    if (weapon.status === 'ISSUED' && !weapon.assignedGuardId) {
+      throw new Error('Issued armory weapons must be assigned to a guard.');
+    }
+    if (weapon.assignedGuardId && !payload.guards.some(
+      (guard) => guard.id === weapon.assignedGuardId && guard.siteId === weapon.siteId
+    )) {
+      throw new Error('Armory weapon assignment references a guard outside its site.');
+    }
+  }
   if (payload.briefings && Object.keys(payload.briefings).some((siteId) => !siteIds.has(siteId))) {
     throw new Error('Workspace contains a briefing referencing an unknown site.');
   }
