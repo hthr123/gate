@@ -8,7 +8,8 @@ interface RegisteredVehicle {
   registeredOwner: string; organisation: string | null; authorisedDrivers: string[];
   photographUrl: string | null; status: VehicleStatus; validFrom: string | null; validUntil: string | null;
 }
-interface TemporaryAuthorisation { id: number; plateNumber: string; driverName: string; visitorName: string | null; hostPerson: string; purpose: string; receptionContactName: string; status: 'active' | 'revoked' | 'used' | 'expired'; validUntil: string; entriesAllowed: number; entriesUsed: number; }\ninterface Movement {
+interface TemporaryAuthorisation { id: number; plateNumber: string; driverName: string; visitorName: string | null; hostPerson: string; purpose: string; receptionContactName: string; status: 'active' | 'revoked' | 'used' | 'expired'; validUntil: string; entriesAllowed: number; entriesUsed: number; }
+interface Movement {
   id: number; plateNumber: string; direction: 'entry' | 'exit'; decision: 'registered' | 'temporary_approved' | 'denied' | 'exit_recorded';
   driverName: string; visitorName: string | null; hostPerson: string | null; purpose: string | null; occurredAt: string;
 }
@@ -22,7 +23,8 @@ const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg
 const secondaryClass = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800';
 export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const [vehicles, setVehicles] = useState<RegisteredVehicle[]>([]);
-  const [movements, setMovements] = useState<Movement[]>([]);\n  const [authorisations, setAuthorisations] = useState<TemporaryAuthorisation[]>([]);
+  const [movements, setMovements] = useState<Movement[]>([]);
+  const [authorisations, setAuthorisations] = useState<TemporaryAuthorisation[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -42,7 +44,15 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const [driverName, setDriverName] = useState('');
   const [host, setHost] = useState('');
   const [purpose, setPurpose] = useState('');
-  const [direction, setDirection] = useState<'entry' | 'exit'>('entry');\n  const [showTemporaryApproval, setShowTemporaryApproval] = useState(false);\n  const [tempPlate, setTempPlate] = useState('');\n  const [tempDriver, setTempDriver] = useState('');\n  const [tempVisitor, setTempVisitor] = useState('');\n  const [tempHost, setTempHost] = useState('');\n  const [tempPurpose, setTempPurpose] = useState('');\n  const [receptionName, setReceptionName] = useState('');\n  const [tempValidUntil, setTempValidUntil] = useState('');
+  const [direction, setDirection] = useState<'entry' | 'exit'>('entry');
+  const [showTemporaryApproval, setShowTemporaryApproval] = useState(false);
+  const [tempPlate, setTempPlate] = useState('');
+  const [tempDriver, setTempDriver] = useState('');
+  const [tempVisitor, setTempVisitor] = useState('');
+  const [tempHost, setTempHost] = useState('');
+  const [tempPurpose, setTempPurpose] = useState('');
+  const [receptionName, setReceptionName] = useState('');
+  const [tempValidUntil, setTempValidUntil] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -148,7 +158,8 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div className="text-xs text-slate-500">Active authorisations</div><div className="mt-1 text-2xl font-semibold text-emerald-600">{activeCount}</div></div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div className="text-xs text-slate-500">Suspended records</div><div className="mt-1 text-2xl font-semibold text-rose-600">{suspendedCount}</div></div>
     </div>
-    {demoMode && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">Demo preview is read-only. Vehicle records are not persisted here because no operational database is connected.</div>}\n    {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
+    {demoMode && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">Demo preview is read-only. Vehicle records are not persisted here because no operational database is connected.</div>}
+    {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">{notice}</div>}
     {showTemporaryApproval && <form onSubmit={createTemporaryApproval} className="rounded-xl border border-amber-200 dark:border-amber-900 bg-white dark:bg-slate-900 p-4 space-y-3">
       <div><h3 className="font-semibold">Temporary visitor vehicle approval</h3><p className="text-xs text-slate-500">Use after calling reception and confirming the visit. This creates a one-entry approval for up to 48 hours.</p></div>
@@ -178,7 +189,8 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
       </div>
       <div className="flex flex-wrap gap-2"><button disabled={saving || demoMode} className={buttonClass}>Save vehicle</button><button type="button" className={secondaryClass} onClick={()=>setShowRegistration(false)}>Cancel</button></div>
     </form>}
-    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"><div className="border-b border-slate-200 dark:border-slate-800 p-3"><h3 className="font-semibold text-sm">Temporary reception approvals</h3><p className="text-xs text-slate-500">One-time entry permissions, recorded after a reception phone confirmation.</p></div><div className="divide-y divide-slate-100 dark:divide-slate-800">{authorisations.length===0?<p className="p-4 text-xs text-slate-500">No temporary approvals recorded.</p>:authorisations.slice(0,20).map(a=><div key={a.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="font-mono text-sm font-semibold">{a.plateNumber}</span><span className="text-[10px] rounded-full bg-amber-100 text-amber-800 px-2 py-0.5">{a.status}</span></div><p className="text-xs text-slate-600 dark:text-slate-300">{a.driverName} · {a.hostPerson} · Reception: {a.receptionContactName}</p><p className="text-[11px] text-slate-400">Expires {new Date(a.validUntil).toLocaleString()} · {a.entriesUsed}/{a.entriesAllowed} entries used</p></div>{a.status==='active' && <button disabled={demoMode} className={secondaryClass+' text-xs'} onClick={()=>void revokeTemporaryApproval(a)}>Revoke</button>}</div>)}</div></section>\n    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)]">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"><div className="border-b border-slate-200 dark:border-slate-800 p-3"><h3 className="font-semibold text-sm">Temporary reception approvals</h3><p className="text-xs text-slate-500">One-time entry permissions, recorded after a reception phone confirmation.</p></div><div className="divide-y divide-slate-100 dark:divide-slate-800">{authorisations.length===0?<p className="p-4 text-xs text-slate-500">No temporary approvals recorded.</p>:authorisations.slice(0,20).map(a=><div key={a.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="font-mono text-sm font-semibold">{a.plateNumber}</span><span className="text-[10px] rounded-full bg-amber-100 text-amber-800 px-2 py-0.5">{a.status}</span></div><p className="text-xs text-slate-600 dark:text-slate-300">{a.driverName} · {a.hostPerson} · Reception: {a.receptionContactName}</p><p className="text-[11px] text-slate-400">Expires {new Date(a.validUntil).toLocaleString()} · {a.entriesUsed}/{a.entriesAllowed} entries used</p></div>{a.status==='active' && <button disabled={demoMode} className={secondaryClass+' text-xs'} onClick={()=>void revokeTemporaryApproval(a)}>Revoke</button>}</div>)}</div></section>
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)]">
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 p-3"><h3 className="font-semibold text-sm">Authorised vehicle register</h3><div className="relative w-52 max-w-[55%]"><Search className="absolute left-2.5 top-2.5 text-slate-400" size={14}/><input value={search} onChange={e=>setSearch(e.target.value)} className={fieldClass+' pl-8 py-1.5 text-xs'} placeholder="Search plate or owner"/></div></div>
         {loading ? <p className="p-6 text-sm text-slate-500">Loading vehicle records…</p> : vehicles.length === 0 ? <div className="p-8 text-center text-sm text-slate-500"><CarFront className="mx-auto mb-2" size={28}/>{search ? 'No matching vehicles.' : 'No vehicles registered at this site yet.'}</div> : <div className="divide-y divide-slate-100 dark:divide-slate-800">{vehicles.map(v=><div key={v.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
