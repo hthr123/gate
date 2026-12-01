@@ -27,6 +27,7 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { VisitorsView } from './components/VisitorsView';
 import { VehiclesView } from './components/VehiclesView';
+import { GatehouseView } from './components/GatehouseView';
 import {
   INITIAL_ACTIVITY,
   INITIAL_ARMORY_HANDOVERS,
