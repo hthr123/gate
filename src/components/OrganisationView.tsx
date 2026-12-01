@@ -40,11 +40,16 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [companyLegalName, setCompanyLegalName] = useState('');
+  const [companyRegistrationNumber, setCompanyRegistrationNumber] = useState('');
   const [currency, setCurrency] = useState('USD');
   const [supportedCurrencies, setSupportedCurrencies] = useState<string[]>(['USD']);
   const [companyCurrencies, setCompanyCurrencies] = useState<string[]>(['USD']);
   const [companyDefaultCurrency, setCompanyDefaultCurrency] = useState('USD');
   const [clientName, setClientName] = useState('');
+  const [clientLegalName, setClientLegalName] = useState('');
+  const [clientContactEmail, setClientContactEmail] = useState('');
+  const [clientContactPhone, setClientContactPhone] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [selectedSiteId, setSelectedSiteId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -117,11 +122,13 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
     try {
       const response = await authFetch('/api/organisations', {
         method: 'POST',
-        body: JSON.stringify({ name: companyName.trim(), defaultCurrency: currency, supportedCurrencies }),
+        body: JSON.stringify({ name: companyName.trim(), legalName: companyLegalName.trim() || undefined, registrationNumber: companyRegistrationNumber.trim() || undefined, defaultCurrency: currency, supportedCurrencies }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to create company.');
       setCompanyName('');
+      setCompanyLegalName('');
+      setCompanyRegistrationNumber('');
       await loadCompanies();
       if (data.company?.id) setSelectedCompanyId(String(data.company.id));
       setNotice('Company created. Your account is its company owner.');
@@ -136,11 +143,14 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
     setBusy(true); setError(null); setNotice(null);
     try {
       const response = await authFetch(`/api/organisations/${selectedCompanyId}/clients`, {
-        method: 'POST', body: JSON.stringify({ name: clientName.trim() }),
+        method: 'POST', body: JSON.stringify({ name: clientName.trim(), legalName: clientLegalName.trim() || undefined, contactEmail: clientContactEmail.trim() || undefined, contactPhone: clientContactPhone.trim() || undefined }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to create client.');
       setClientName('');
+      setClientLegalName('');
+      setClientContactEmail('');
+      setClientContactPhone('');
       await loadClients();
       setNotice('Client organisation created.');
     } catch (err) {
@@ -212,6 +222,8 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">The account creating the company automatically becomes its owner.</p>
             <form onSubmit={submitCompany} className="mt-4 space-y-3">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Company name<input className={inputClass + ' mt-1'} value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={160} required placeholder="e.g. Watchpost Security Services" /></label>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Legal name (optional)<input className={inputClass + ' mt-1'} value={companyLegalName} onChange={(e) => setCompanyLegalName(e.target.value)} maxLength={200} placeholder="Registered legal entity name" /></label>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Registration number (optional)<input className={inputClass + ' mt-1'} value={companyRegistrationNumber} onChange={(e) => setCompanyRegistrationNumber(e.target.value)} maxLength={100} placeholder="Company registration number" /></label>
               <fieldset className="space-y-2">
                 <legend className="text-xs font-medium text-slate-600 dark:text-slate-300">Currencies enabled for this company</legend>
                 <div className="grid grid-cols-2 gap-2">
@@ -258,6 +270,16 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                   Client name
                   <input className={inputClass + ' mt-1'} value={clientName} onChange={(e) => setClientName(e.target.value)} maxLength={160} required placeholder="e.g. Riverside Shopping Centre" />
+                </label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Legal name (optional)
+                  <input className={inputClass + ' mt-1'} value={clientLegalName} onChange={(e) => setClientLegalName(e.target.value)} maxLength={200} placeholder="Registered client name" />
+                </label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Contact email (optional)
+                  <input type="email" className={inputClass + ' mt-1'} value={clientContactEmail} onChange={(e) => setClientContactEmail(e.target.value)} maxLength={254} placeholder="contact@example.com" />
+                </label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Contact phone (optional)
+                  <input className={inputClass + ' mt-1'} value={clientContactPhone} onChange={(e) => setClientContactPhone(e.target.value)} maxLength={40} placeholder="+263…" />
+                </label>
                 </label>
                 <button className={buttonClass} disabled={busy || !clientName.trim()}><Plus className="h-4 w-4" /> Add client</button>
               </form>
