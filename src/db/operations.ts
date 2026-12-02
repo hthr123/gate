@@ -415,11 +415,11 @@ export async function recordAssignedCheckpointScan(
       .returning({ logId: activityLogs.logId });
     if (!receipt) return;
 
-    const newer = sql`(${checkpoints.lastVerifiedScanAt} is null or ${checkpoints.lastVerifiedScanAt} <= ${occurredAt.toISOString()}::timestamp)`;
+    const newer = sql`(${checkpoints.lastVerifiedScanAt} is null or ${checkpoints.lastVerifiedScanAt} <= ${occurredAt.toISOString()}::timestamptz)`;
     const [checkpoint] = await tx.update(checkpoints)
       .set({
         lastScannedSecAgo: sql`case when ${newer} then ${Math.floor((timestamp.getTime() - occurredAt.getTime()) / 1000)} else ${checkpoints.lastScannedSecAgo} end`,
-        lastVerifiedScanAt: sql`case when ${newer} then ${occurredAt.toISOString()}::timestamp else ${checkpoints.lastVerifiedScanAt} end`,
+        lastVerifiedScanAt: sql`case when ${newer} then ${occurredAt.toISOString()}::timestamptz else ${checkpoints.lastVerifiedScanAt} end`,
         status: sql`case when ${newer} then 'VERIFIED' else ${checkpoints.status} end`,
         lastGuardName: sql`case when ${newer} then ${actorUid} else ${checkpoints.lastGuardName} end`,
         updatedAt: timestamp,

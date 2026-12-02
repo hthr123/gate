@@ -136,7 +136,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
   const [pendingScans, setPendingScans] = useState(0);
   const [scanWarning, setScanWarning] = useState('');
   const sendingScans = useRef(false);
-  type PendingScan = CheckpointScanSubmission & { scanId: string; scannedAt: string; rejection?: number };
+  type PendingScan = Pick<CheckpointScanSubmission, 'checkpointId' | 'credential' | 'method'> & { scanId: string; scannedAt: string; rejection?: number };
 
   const readScans = useCallback((): PendingScan[] => {
     const records = JSON.parse(localStorage.getItem(scanQueueKey) || '[]');
@@ -200,7 +200,8 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     const records = readScans();
     const pending = records.filter(scan => !scan.rejection);
     if (pending.length >= 100) throw new Error('Checkpoint queue is full. Reconnect to upload pending scans.');
-    const scan = { ...submission, scanId: crypto.randomUUID(), scannedAt: new Date().toISOString() };
+    const { checkpointId, credential, method } = submission;
+    const scan = { checkpointId, credential, method, scanId: crypto.randomUUID(), scannedAt: new Date().toISOString() };
     localStorage.setItem(scanQueueKey, JSON.stringify([...pending, ...records.filter(item => item.rejection).slice(-100), scan]));
     setPendingScans(pending.length + 1);
     setNotice('Checkpoint scan saved on this device. Awaiting server verification.');
