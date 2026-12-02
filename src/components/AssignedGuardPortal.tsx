@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { IncidentSeverity, IncidentStatus, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
@@ -28,6 +28,8 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [shifts, setShifts] = useState<ShiftAssignment[]>([]);
   const [refreshedAt, setRefreshedAt] = useState('');
+  const [syncWarning, setSyncWarning] = useState('');
+  const refreshSequence = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -56,12 +58,15 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    const sequence = ++refreshSequence.current;
     const response = await authedFetch(base + '/workspace');
     const data = await response.json() as { workspace?: Workspace; error?: string };
     if (!response.ok || !data.workspace) throw new Error(data.error || 'Unable to load assigned site.');
     const workspace = data.workspace;
     const resolvedSite = workspace.sites?.[assignedSite.siteId];
     if (!resolvedSite) throw new Error('The assigned site configuration is unavailable.');
+    if (sequence !== refreshSequence.current) return;
+    setSyncWarning('');
     setSite(resolvedSite);
     setCheckpoints(workspace.checkpoints ?? []);
     setIncidents(workspace.incidents ?? []);
@@ -76,6 +81,33 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [refresh]);
+
+  useEffect(() => {
+    if (assignedSite.role !== 'site_supervisor') return;
+    let active = true;
+    let pending = false;
+    const sync = async () => {
+      if (!active || pending || document.visibilityState !== 'visible') return;
+      if (!navigator.onLine) { setSyncWarning('Offline — showing last loaded site records.'); return; }
+      pending = true;
+      try { await refresh(); }
+      catch { if (active) setSyncWarning('Automatic sync failed — showing last loaded site records.'); }
+      finally { pending = false; }
+    };
+    const timer = window.setInterval(() => void sync(), 30000);
+    const resume = () => void sync();
+    const offline = () => setSyncWarning('Offline — showing last loaded site records.');
+    window.addEventListener('online', resume);
+    window.addEventListener('offline', offline);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('offline', offline);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [assignedSite.role, refresh]);
 
   const handleScan = useCallback(async (submission: CheckpointScanSubmission) => {
     const response = await authedFetch(base + '/checkpoints/' + encodeURIComponent(submission.checkpointId) + '/scan', {
@@ -181,7 +213,9 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {assignedSite.role === 'site_supervisor' && <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Shift command overview</h2><button type="button" onClick={() => { setError(''); void refresh().catch(() => setError('Refresh failed. Showing last loaded records.')); }} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>
-        <p className="mt-2 text-xs text-slate-500">Based on last loaded verified scan times; refresh to retrieve newer scans. Not live tracking. {refreshedAt && 'Last loaded: ' + new Date(refreshedAt).toLocaleString()}</p>
+        <p className="mt-2 text-xs text-slate-500">Automatically refreshes every 30 seconds while visible and online. Not live tracking. {refreshedAt && 'Last loaded: ' + new Date(refreshedAt).toLocaleString()}</p>
+        {syncWarning && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">{syncWarning}</p>}
+        {overdueCheckpoints.length > 0 && <p role="status" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">Patrol attention required: {overdueCheckpoints.length} overdue checkpoint(s). Confirm officer safety and investigate missed patrols.</p>}
         <div className="my-4 grid grid-cols-2 gap-3">
           {[
             ['Active shift assignments', shifts.filter(s => s.status === 'ACTIVE').length],
