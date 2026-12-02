@@ -354,17 +354,17 @@ export async function loadWorkspaceForAssignedSite(
 
   return {
     sites: { [siteId]: workspace.sites[siteId] },
-    guards: onlySite(workspace.guards),
+    guards: role === 'site_supervisor' ? onlySite(workspace.guards) : [],
     checkpoints: onlySite(workspace.checkpoints),
     incidents: onlySite(workspace.incidents),
-    activity: onlySite(workspace.activity),
-    shifts: onlySite(workspace.shifts),
-    sensors: onlySite(workspace.sensors),
-    pushAlerts: onlySite(workspace.pushAlerts),
-    briefings: workspace.briefings?.[siteId]
+    activity: role === 'site_supervisor' ? onlySite(workspace.activity) : [],
+    shifts: role === 'site_supervisor' ? onlySite(workspace.shifts) : [],
+    sensors: role === 'site_supervisor' ? onlySite(workspace.sensors) : [],
+    pushAlerts: role === 'site_supervisor' ? onlySite(workspace.pushAlerts) : [],
+    briefings: role === 'site_supervisor' && workspace.briefings?.[siteId]
       ? { [siteId]: workspace.briefings[siteId] }
       : {},
-    visitors: onlySite(workspace.visitors ?? []),
+    visitors: role === 'site_supervisor' ? onlySite(workspace.visitors ?? []) : [],
     passDownLogs: onlySite(workspace.passDownLogs ?? []),
     armoryWeapons: role === 'site_supervisor'
       ? onlySite(workspace.armoryWeapons ?? [])
