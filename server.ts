@@ -2030,7 +2030,7 @@ async function startServer() {
 
 // Store one escalation per alert in the existing site activity history.
 function startAlertChecks() {
-  const checks = [];
+  const checks: Array<() => Promise<void>> = [];
   if (process.env.WATCHPOST_ALERT_ESCALATION === 'true') checks.push(recordOverdueCriticalAlerts);
   if (process.env.WATCHPOST_ROSTER_ALERTS === 'true') checks.push(recordRosterNoShows);
   if (!checks.length || process.env.VITE_DEMO_MODE === 'true') return;
