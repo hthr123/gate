@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, lte, lt, sql } from 'drizzle-orm';
 import { db } from './index.ts';
-import { registeredVehicles, vehicleMovements, temporaryVehicleAuthorisations, sites } from './schema.ts';
+import { registeredVehicles, vehicleMovements, vehiclePhotographs, temporaryVehicleAuthorisations, sites } from './schema.ts';
 
 async function assertOwnedSite(ownerUid: string, siteId: string) {
   const [site] = await db.select({ siteId: sites.siteId }).from(sites).where(and(eq(sites.ownerUid, ownerUid), eq(sites.siteId, siteId))).limit(1);
@@ -64,12 +64,15 @@ function decodeVehiclePhoto(value: unknown): Buffer | null {
 
 export async function getVehiclePhoto(ownerUid: string, siteId: string, vehicleId: number) {
   if (!Number.isSafeInteger(vehicleId) || vehicleId <= 0) return null;
-  const result = await db.execute<{ image: Buffer }>(sql`
-    SELECT p.image FROM vehicle_photographs p
-    JOIN registered_vehicles v ON v.id = p.vehicle_id
-    WHERE v.id = ${vehicleId} AND v.owner_uid = ${ownerUid} AND v.site_id = ${siteId}
-  `);
-  return result.rows[0]?.image ?? null;
+  const [photo] = await db.select({ image: vehiclePhotographs.image })
+    .from(vehiclePhotographs)
+    .innerJoin(registeredVehicles, eq(registeredVehicles.id, vehiclePhotographs.vehicleId))
+    .where(and(
+      eq(registeredVehicles.id, vehicleId),
+      eq(registeredVehicles.ownerUid, ownerUid),
+      eq(registeredVehicles.siteId, siteId),
+    )).limit(1);
+  return photo?.image ?? null;
 }
 
 export async function registerVehicle(ownerUid: string, actorUid: string, siteId: string, input: {
@@ -106,7 +109,7 @@ export async function registerVehicle(ownerUid: string, actorUid: string, siteId
       createdByUid: actorUid, updatedByUid: actorUid,
     }).returning();
     if (image) {
-      await tx.execute(sql`INSERT INTO vehicle_photographs (vehicle_id, image) VALUES (${vehicle.id}, ${image})`);
+      await tx.insert(vehiclePhotographs).values({ vehicleId: vehicle.id, image });
     }
     return vehicle;
   });

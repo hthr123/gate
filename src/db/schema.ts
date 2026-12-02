@@ -2,6 +2,7 @@ import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  customType,
   doublePrecision,
   foreignKey,
   integer,
@@ -500,6 +501,17 @@ export const registeredVehicles = pgTable(
     check('registered_vehicles_status_check', sql`${table.status} IN ('active', 'suspended', 'expired')`),
   ]
 );
+
+const bytea = customType<{ data: Buffer }>({
+  dataType: () => 'bytea',
+});
+
+export const vehiclePhotographs = pgTable('vehicle_photographs', {
+  vehicleId: integer('vehicle_id').primaryKey().references(() => registeredVehicles.id, { onDelete: 'cascade' }),
+  image: bytea('image').notNull(),
+}, table => [
+  check('vehicle_photographs_image_size_check', sql`octet_length(${table.image}) BETWEEN 4 AND 1048576`),
+]);
 
 export const vehicleMovements = pgTable(
   'vehicle_movements',
