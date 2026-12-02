@@ -1,11 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { db } from './index.ts';
 
-export interface PatrolVisit {
+export type PatrolVisit = {
   shiftId: string;
   checkpointId: string;
   verifiedAt: string;
-}
+};
 
 /** Return verified checkpoint visits by the linked account during its active shift. */
 export async function listActivePatrolVisits(ownerUid: string, siteId: string, now = new Date()) {
