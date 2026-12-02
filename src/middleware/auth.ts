@@ -24,19 +24,27 @@ export const requireAuth = async (
     return;
   }
 
+  let decodedToken: DecodedIdToken;
   try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
-    req.user = decodedToken;
+    decodedToken = await adminAuth.verifyIdToken(token);
+  } catch (error) {
+    console.error('Error verifying Firebase ID token:', error);
+    res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
+    return;
+  }
 
+  try {
     await getOrCreateUser(
       decodedToken.uid,
       decodedToken.email || '',
       typeof decodedToken.name === 'string' ? decodedToken.name : null
     );
-
-    next();
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
+    console.error('Unable to prepare the authenticated workspace:', error);
+    res.status(503).json({ error: 'Workspace temporarily unavailable. Please try again.' });
+    return;
   }
+
+  req.user = decodedToken;
+  next();
 };
