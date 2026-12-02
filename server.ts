@@ -412,7 +412,7 @@ async function startServer() {
         return;
       }
       const assignments = await listSiteAssignmentsForCompany(req.user!.uid, companyId);
-      res.json({ assignments, operationalAccessEnabled: false });
+      res.json({ assignments, operationalAccessEnabled: true });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message.includes('permission')) {
@@ -432,7 +432,7 @@ async function startServer() {
         return;
       }
       const events = await listSiteAssignmentEventsForCompany(req.user!.uid, companyId);
-      res.json({ events, operationalAccessEnabled: false });
+      res.json({ events, operationalAccessEnabled: true });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message.includes('permission')) {
@@ -477,7 +477,7 @@ async function startServer() {
         firebaseUser.uid,
         role
       );
-      res.status(201).json({ assignment, operationalAccessEnabled: false });
+      res.status(201).json({ assignment, operationalAccessEnabled: true });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message.includes('permission')) {
@@ -528,7 +528,7 @@ async function startServer() {
   app.get('/api/ops/assigned-sites', requireAuth, async (req: AuthRequest, res) => {
     try {
       const sites = await listAssignedSitesForUser(req.user!.uid);
-      res.json({ sites, operationalAccessEnabled: false });
+      res.json({ sites, operationalAccessEnabled: true });
     } catch (error) {
       console.error('GET /api/ops/assigned-sites error:', error);
       res.status(500).json({ error: 'Unable to load assigned sites.' });

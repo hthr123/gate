@@ -542,7 +542,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
 
           {canAdministerCompany && <section className="mb-6 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">Site team assignments</h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Record which verified Watchpost users are assigned to each company site. This does not yet grant access to operational records.</p>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Assign a verified Watchpost account to a site and choose its operational role. Ask each person to sign in to Watchpost before assigning them.</p>
             <form onSubmit={submitSiteAssignment} className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
               <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Existing user email
                 <input type="email" className={inputClass + ' mt-1'} value={assignmentEmail} onChange={(e) => setAssignmentEmail(e.target.value)} required placeholder="guard@example.com" />
@@ -587,7 +587,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
                 ))}
               </div>
             </div>
-            <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">Access safeguard: assignment records are not operational permissions yet. Guards and supervisors cannot use these records to access a site workspace until the server-side access rollout is completed.</p>
+            <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">Active assignments grant access to the selected site according to the assigned role. Revoking an assignment removes that site's access.</p>
           </section>}
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">Assign a monitored site</h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Only sites owned by your signed-in account can currently be linked. Company-wide site access is not enabled by this action.</p>
