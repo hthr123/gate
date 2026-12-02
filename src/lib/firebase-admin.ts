@@ -18,5 +18,5 @@ if (credentialsJson) {
   }
 }
 
-const app = getApps().length ? getApp() : initializeApp({ projectId, credential });
+const app = getApps().length ? getApp() : initializeApp(credential ? { projectId, credential } : { projectId });
 export const adminAuth = getAuth(app);
