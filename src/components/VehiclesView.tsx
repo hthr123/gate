@@ -17,6 +17,7 @@ interface Props {
   site: SiteConfig;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
   demoMode?: boolean;
+  assignedSiteBase?: string;
 }
 const fieldClass = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50';
@@ -40,7 +41,10 @@ async function encodeVehiclePhoto(file: File): Promise<string> {
   }
 }
 
-export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
+export function VehiclesView({ site, authedFetch, demoMode = false, assignedSiteBase }: Props) {
+  const vehicleBase = assignedSiteBase ? assignedSiteBase + '/vehicles' : '/api/ops/vehicles/' + encodeURIComponent(site.id);
+  const movementPath = assignedSiteBase ? assignedSiteBase + '/vehicle-movements' : vehicleBase + '/movements';
+  const temporaryPath = assignedSiteBase ? assignedSiteBase + '/temporary-vehicle-authorisations' : vehicleBase + '/temporary-authorisations';
   const [vehicles, setVehicles] = useState<RegisteredVehicle[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [authorisations, setAuthorisations] = useState<TemporaryAuthorisation[]>([]);
@@ -81,10 +85,13 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
     setLoading(true); setError('');
     try {
       const [vehicleRes, movementRes, authorisationRes] = await Promise.all([
-        authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '?search=' + encodeURIComponent(search)),
-        authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/movements'),
-        authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/temporary-authorisations'),
+        authedFetch(vehicleBase + '?search=' + encodeURIComponent(search) + (assignedSiteBase ? '&view=register' : '')),
+        authedFetch(movementPath),
+        authedFetch(temporaryPath),
       ]);
+      if (!vehicleRes.ok || !movementRes.ok || !authorisationRes.ok) {
+        throw new Error('Unable to load the vehicle register for this site.');
+      }
       const vehicleData = await vehicleRes.json() as { vehicles?: RegisteredVehicle[] };
       const movementData = await movementRes.json() as { movements?: Movement[] };
       const authorisationData = await authorisationRes.json() as { authorisations?: TemporaryAuthorisation[] };
@@ -94,7 +101,7 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load vehicle records.');
     } finally { setLoading(false); }
-  }, [authedFetch, site.id, search]);
+  }, [assignedSiteBase, authedFetch, movementPath, temporaryPath, vehicleBase, search]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -110,7 +117,7 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
     const controller = new AbortController();
     let objectUrl: string | undefined;
     setPhotoMessage('Loading photo…');
-    const path = '/api/ops/vehicles/' + encodeURIComponent(site.id) + '/' + viewPhotoId + '/photo';
+    const path = vehicleBase + '/' + viewPhotoId + '/photo';
     void authedFetch(path, { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error(response.status === 404 ? 'No private photo is stored for this vehicle.' : 'Unable to load the vehicle photo.');
       const image = await response.blob();
@@ -126,7 +133,7 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [authedFetch, demoMode, site.id, viewPhotoId]);
+  }, [authedFetch, demoMode, site.id, vehicleBase, viewPhotoId]);
 
   const activeCount = vehicles.filter(v => v.status === 'active').length;
   const suspendedCount = vehicles.filter(v => v.status === 'suspended').length;
@@ -140,7 +147,7 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       const photographJpeg = photo ? await encodeVehiclePhoto(photo) : undefined;
-      const response = await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id), {
+      const response = await authedFetch(vehicleBase, {
         method: 'POST', body: JSON.stringify({ vehicle: {
           plateNumber: plate, make, model, colour, registeredOwner: owner,
           organisation: organisation || undefined,
@@ -163,7 +170,7 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const recordMovement = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
-      const response = await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/movements', {
+      const response = await authedFetch(movementPath, {
         method: 'POST', body: JSON.stringify({ movement: { plateNumber: movementPlate, direction, driverName, driverVerified, hostPerson: host || undefined, purpose: purpose || undefined } }),
       });
       const result = await response.json() as { authorised?: boolean };
@@ -178,13 +185,14 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const createTemporaryApproval = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
-      await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/temporary-authorisations', {
+      const response = await authedFetch(temporaryPath, {
         method: 'POST', body: JSON.stringify({ authorisation: {
           plateNumber: tempPlate, driverName: tempDriver, visitorName: tempVisitor || undefined,
           hostPerson: tempHost, purpose: tempPurpose, receptionContactName: receptionName,
           validUntil: new Date(tempValidUntil + 'T23:59:59').toISOString(), entriesAllowed: 1,
         } }),
       });
+      if (!response.ok) throw new Error('Unable to record temporary approval.');
       setTempPlate(''); setTempDriver(''); setTempVisitor(''); setTempHost(''); setTempPurpose('');
       setReceptionName(''); setTempValidUntil(''); setShowTemporaryApproval(false);
       setNotice('Temporary approval recorded. The vehicle may enter once before expiry.'); await load();
@@ -194,7 +202,8 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
 
   const revokeTemporaryApproval = async (record: TemporaryAuthorisation) => {
     try {
-      await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/temporary-authorisations/' + record.id, { method: 'DELETE' });
+      const response = await authedFetch(temporaryPath + '/' + record.id, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Unable to revoke approval.');
       setNotice('Temporary approval revoked.'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to revoke approval.'); }
   };
@@ -202,9 +211,10 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const changeStatus = async (vehicle: RegisteredVehicle, status: VehicleStatus) => {
     setError(''); setNotice('');
     try {
-      await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id) + '/' + vehicle.id + '/status', {
+      const response = await authedFetch(vehicleBase + '/' + vehicle.id + '/status', {
         method: 'PATCH', body: JSON.stringify({ status }),
       });
+      if (!response.ok) throw new Error('Unable to update vehicle status.');
       setNotice(vehicle.plateNumber + ' updated to ' + status + '.'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update vehicle.'); }
   };

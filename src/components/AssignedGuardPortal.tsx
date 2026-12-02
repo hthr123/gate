@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
+import { VehiclesView } from './VehiclesView';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { auth } from '../lib/firebase';
 import { IncidentSeverity, IncidentStatus, type ActivityLogEntry, type PushAlert, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
@@ -25,6 +26,7 @@ const makeId = () => 'INC-' + crypto.randomUUID();
 
 export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
   const base = '/api/ops/organisations/' + assignedSite.companyId + '/sites/' + assignedSite.sitePk;
+  const [vehicleRegisterOpen, setVehicleRegisterOpen] = useState(false);
   const [site, setSite] = useState<SiteConfig | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
@@ -313,6 +315,13 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
             </>
           )}
         </section>
+      )}
+      {assignedSite.role === 'site_supervisor' && site && (
+        <details className="rounded-xl border p-4"
+          onToggle={event => setVehicleRegisterOpen(event.currentTarget.open)}>
+          <summary className="cursor-pointer font-semibold">Vehicle register</summary>
+          {vehicleRegisterOpen && <VehiclesView site={site} authedFetch={authedFetch} assignedSiteBase={base} />}
+        </details>
       )}
       {queueWarning && <p role="status" className="rounded-xl border p-3 text-sm">{queueWarning}</p>}
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}

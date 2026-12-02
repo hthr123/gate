@@ -1292,8 +1292,14 @@ async function startServer() {
   app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicles', requireAuth, async (req: AuthRequest, res) => {
     try {
       const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
-      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_lookup');
-      const vehicles = await listGatehouseVehicleMatches(context.ownerUid, context.siteId, String(req.query.search ?? '').slice(0, 100));
+      const registerView = req.query.view === 'register';
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, registerView ? 'vehicle_manage' : 'vehicle_lookup'
+      );
+      const search = String(req.query.search ?? '').slice(0, 100);
+      const vehicles = registerView
+        ? await listRegisteredVehicles(context.ownerUid, context.siteId, search)
+        : await listGatehouseVehicleMatches(context.ownerUid, context.siteId, search);
       res.json({ vehicles });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
