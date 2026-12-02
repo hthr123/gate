@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
-import { IncidentSeverity, IncidentStatus, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
+import { CheckpointStatus, IncidentSeverity, IncidentStatus, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
   companyId: number;
@@ -18,7 +18,7 @@ interface Props {
   onSignOut?: () => void;
   onSwitchSite?: () => void;
 }
-type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[] };
+type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[]; shifts?: ShiftAssignment[] };
 const makeId = () => 'INC-' + crypto.randomUUID();
 
 export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
@@ -26,6 +26,8 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
   const [site, setSite] = useState<SiteConfig | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [shifts, setShifts] = useState<ShiftAssignment[]>([]);
+  const [refreshedAt, setRefreshedAt] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -64,6 +66,8 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
     setCheckpoints(workspace.checkpoints ?? []);
     setIncidents(workspace.incidents ?? []);
     setPassDowns(workspace.passDownLogs ?? []);
+    setShifts((workspace.shifts ?? []).filter(item => item.siteId === assignedSite.siteId));
+    setRefreshedAt(new Date().toISOString());
   }, [authedFetch, base, assignedSite.siteId]);
 
   useEffect(() => {
@@ -171,6 +175,22 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
     <div className="mx-auto max-w-3xl space-y-5">
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {assignedSite.role === 'site_supervisor' && <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Shift command overview</h2><button type="button" onClick={() => { setError(''); void refresh().catch(() => setError('Refresh failed. Showing last loaded records.')); }} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>
+        <p className="mt-2 text-xs text-slate-500">Recorded site status, not live tracking. {refreshedAt && 'Last loaded: ' + new Date(refreshedAt).toLocaleString()}</p>
+        <div className="my-4 grid grid-cols-2 gap-3">
+          {[
+            ['Active shift assignments', shifts.filter(s => s.status === 'ACTIVE').length],
+            ['Recorded overdue checkpoints', checkpoints.filter(c => c.status === CheckpointStatus.OVERDUE).length],
+            ['Unresolved incidents', incidents.filter(i => i.status !== IncidentStatus.RESOLVED).length],
+            ['Pending handovers', passDowns.filter(p => !p.acknowledged).length],
+          ].map(([label, count]) => <div key={label} className="rounded-xl border p-3"><p className="text-2xl font-bold">{count}</p><p className="text-xs text-slate-500">{label}</p></div>)}
+        </div>
+        <h3 className="mb-2 text-sm font-semibold">Active shift assignments</h3>
+        {shifts.filter(s => s.status === 'ACTIVE').length ? <ul className="divide-y">{shifts.filter(s => s.status === 'ACTIVE').map(s => <li key={s.id} className="py-2 text-sm"><strong>{s.guardName}</strong> · {s.callsign}<p className="text-xs text-slate-500">{s.post} · {s.window}</p></li>)}</ul> : <p className="text-sm text-slate-500">No active assignments returned.</p>}
+        <h3 className="mb-2 mt-4 text-sm font-semibold">Recorded overdue checkpoints</h3>
+        {checkpoints.filter(c => c.status === CheckpointStatus.OVERDUE).length ? <ul className="divide-y">{checkpoints.filter(c => c.status === CheckpointStatus.OVERDUE).map(c => <li key={c.id} className="py-2 text-sm"><strong>{c.label}</strong> · {c.zone}<p className="text-xs text-slate-500">Last recorded officer: {c.lastGuardName || 'Unknown'}</p></li>)}</ul> : <p className="text-sm text-slate-500">No overdue checkpoints returned.</p>}
+      </section>}
       <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-4 flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-blue-600"/><h2 className="font-semibold">Patrol checkpoint</h2></div>
         <p className="mb-4 text-sm text-slate-500">Scan the provisioned NFC tag or QR label. Incident reporting is separate and does not depend on a checkpoint scan.</p>
