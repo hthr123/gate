@@ -1603,6 +1603,7 @@ function WatchpostApp() {
       latitude?: number;
       longitude?: number;
       zoneOptions: string[];
+      patrolRoutes?: SiteConfig['patrolRoutes'];
     }
   ) => {
     const existing = sites[siteId];
@@ -2202,6 +2203,7 @@ function WatchpostApp() {
       <ManageSitesModal
         isOpen={manageSitesModalOpen}
         sites={allSitesList}
+        checkpoints={checkpoints}
         activeSiteId={activeSiteId}
         onClose={() => setManageSitesModalOpen(false)}
         onUpdateSite={handleUpdateSite}

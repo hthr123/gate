@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { CardReaderProvisioning } from './CardReaderProvisioning';
 import { SupervisorIncidentPhotos } from './SupervisorIncidentPhotos';
-import type { IncidentPhoto } from '../types';
+import type { Guard, IncidentPhoto } from '../types';
 import { VehiclesView } from './VehiclesView';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { auth } from '../lib/firebase';
@@ -24,7 +24,7 @@ interface Props {
   onSignOut?: () => void;
   onSwitchSite?: () => void;
 }
-type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[]; shifts?: ShiftAssignment[]; pushAlerts?: PushAlert[]; activity?: ActivityLogEntry[] };
+type Workspace = { guards?: Guard[]; sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[]; shifts?: ShiftAssignment[]; pushAlerts?: PushAlert[]; activity?: ActivityLogEntry[] };
 const makeId = () => 'INC-' + crypto.randomUUID();
 
 export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
@@ -34,6 +34,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [shifts, setShifts] = useState<ShiftAssignment[]>([]);
+  const [roster, setRoster] = useState<Guard[]>([]);
   const [alerts, setAlerts] = useState<PushAlert[]>([]);
   const [escalations, setEscalations] = useState<ActivityLogEntry[]>([]);
   const [acknowledgingAlert, setAcknowledgingAlert] = useState<string | null>(null);
@@ -86,6 +87,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     if (sequence !== refreshSequence.current) return;
     setSyncWarning('');
     setSite(resolvedSite);
+    setRoster((workspace.guards ?? []).filter(g=>g.siteId===assignedSite.siteId));
     setCheckpoints(workspace.checkpoints ?? []);
     setIncidents(workspace.incidents ?? []);
     setPassDowns(workspace.passDownLogs ?? []);
@@ -376,7 +378,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
           ].map(([label, count]) => <div key={label} className="rounded-xl border p-3"><p className="text-2xl font-bold">{count}</p><p className="text-xs text-slate-500">{label}</p></div>)}
         </div>
         <h3 className="mb-2 text-sm font-semibold">Active shift assignments</h3>
-        {shifts.filter(s => s.status === 'ACTIVE').length ? <ul className="divide-y">{shifts.filter(s => s.status === 'ACTIVE').map(s => <li key={s.id} className="py-2 text-sm"><strong>{s.guardName}</strong> · {s.callsign}<p className="text-xs text-slate-500">{s.post} · {s.window}</p></li>)}</ul> : <p className="text-sm text-slate-500">No active assignments returned.</p>}
+        {shifts.filter(s => s.status === 'ACTIVE').length ? <ul className="divide-y">{shifts.filter(s => s.status === 'ACTIVE').map(s => <li key={s.id} className="py-3 text-sm"><strong>{s.guardName}</strong> · {s.callsign}<p className="text-xs text-slate-500">{s.shiftName} · {s.post} · {s.window}</p>{(() => { const guard=roster.find(g=>g.id===s.guardId); const route=site?.patrolRoutes.find(r=>r.id===guard?.routeId); if(!guard) return <p className="mt-2 text-xs text-amber-600">Guard record not available.</p>; if(!route) return <p className="mt-2 text-xs text-slate-500">No patrol route assigned — verify fixed-post duty or ask dispatch to assign a route.</p>; const required=route.checkpointIds??[]; return <div className="mt-2 rounded-lg border p-2"><p className="font-medium">{route.name}</p>{required.length?<ul className="mt-1 space-y-1">{required.map(id=>{const cp=checkpoints.find(c=>c.id===id);return <li key={id} className="text-xs">{cp?cp.label+' · '+cp.zone:'Unavailable checkpoint: '+id}</li>})}</ul>:<p className="text-xs text-amber-600">No explicit checkpoints assigned to this route.</p>}<p className="mt-2 text-xs text-slate-500">Required visits only — individual tap completion is not yet calculated.</p></div>})()}</li>)}</ul> : <p className="text-sm text-slate-500">No active assignments returned.</p>}
         <h3 className="mb-2 mt-4 text-sm font-semibold">Overdue verified checkpoints</h3>
         {overdueCheckpoints.length ? <ul className="divide-y">{overdueCheckpoints.map(c => <li key={c.id} className="py-2 text-sm"><strong>{c.label}</strong> · {c.zone}<p className="text-xs text-slate-500">Last recorded officer: {c.lastGuardName || 'Unknown'}</p></li>)}</ul> : <p className="text-sm text-slate-500">No overdue checkpoints returned.</p>}
       </section>}

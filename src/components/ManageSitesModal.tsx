@@ -8,12 +8,13 @@ import {
   SearchCheck,
   X,
 } from 'lucide-react';
-import type { SiteConfig, SiteId, SiteMapsBriefing } from '../types';
+import type { Checkpoint, SiteConfig, SiteId, SiteMapsBriefing } from '../types';
 import { SiteLocationPickerMap } from './SiteLocationPickerMap';
 
 interface ManageSitesModalProps {
   isOpen: boolean;
   sites: SiteConfig[];
+  checkpoints: Checkpoint[];
   activeSiteId: SiteId;
   onClose: () => void;
   onUpdateSite: (
@@ -25,6 +26,7 @@ interface ManageSitesModalProps {
       latitude?: number;
       longitude?: number;
       zoneOptions: string[];
+      patrolRoutes?: SiteConfig['patrolRoutes'];
     }
   ) => void | Promise<void>;
   onCreateSite: (payload: {
@@ -46,6 +48,7 @@ interface ManageSitesModalProps {
 export function ManageSitesModal({
   isOpen,
   sites,
+  checkpoints,
   activeSiteId,
   onClose,
   onUpdateSite,
@@ -60,6 +63,7 @@ export function ManageSitesModal({
   const [latitudeText, setLatitudeText] = useState('');
   const [longitudeText, setLongitudeText] = useState('');
   const [zonesText, setZonesText] = useState('');
+  const [routes, setRoutes] = useState<SiteConfig['patrolRoutes']>([]);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -87,6 +91,7 @@ export function ManageSitesModal({
     setVerifyError(null);
     setVerifyResult(null);
     if (mode === 'add') {
+      setRoutes([]);
       setName('');
       setAddress('');
       setTimezoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
@@ -98,6 +103,7 @@ export function ManageSitesModal({
     const list = sitesRef.current;
     const target = list.find((s) => s.id === editingSiteId) ?? list[0];
     if (target) {
+      setRoutes(target.patrolRoutes.map(route => ({ ...route, checkpointIds: [...(route.checkpointIds ?? [])] })));
       setName(target.name);
       setAddress(target.address);
       setTimezoneLabel(target.timezoneLabel);
@@ -177,7 +183,7 @@ export function ManageSitesModal({
     setSaving(true);
     try {
     if (mode === 'edit') {
-      await onUpdateSite(editingSiteId, payload);
+      await onUpdateSite(editingSiteId, { ...payload, patrolRoutes: routes });
       setSavedNotice(`Updated "${payload.name}"`);
     } else {
       onCreateSite(payload);
@@ -279,6 +285,7 @@ export function ManageSitesModal({
               </div>
             )}
 
+            {mode === 'edit' && <section className="space-y-3 rounded-xl border border-slate-300 p-3 dark:border-slate-700"><h3 className="text-sm font-semibold">Patrol route checkpoint assignments</h3><p className="text-xs text-slate-500">Select the required checkpoints for each existing route. Guards with that route will see these requirements on their shift roster.</p>{routes.length ? routes.map(route => <fieldset key={route.id} className="space-y-2 rounded-lg border p-3"><legend className="px-1 text-sm font-semibold">{route.name}</legend>{checkpoints.filter(c=>c.siteId===editingSiteId).map(c=><label key={c.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={(route.checkpointIds ?? []).includes(c.id)} onChange={e=>{ const checked=e.target.checked; setRoutes(prev=>prev.map(r=>r.id===route.id?{...r, checkpointIds:checked?[...new Set([...(r.checkpointIds??[]), c.id])]:(r.checkpointIds??[]).filter(id=>id!==c.id)}:r)); }}/>{c.label} · {c.zone}</label>)}{!checkpoints.some(c=>c.siteId===editingSiteId) && <p className="text-xs">No site checkpoints configured.</p>}</fieldset>) : <p className="text-xs">No patrol routes configured.</p>}</section>}
             <div>
               <label
                 htmlFor="site-name-input"

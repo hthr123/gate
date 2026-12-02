@@ -115,6 +115,7 @@ export interface SiteConfig {
     id: string;
     name: string;
     waypoints: Point[];
+    checkpointIds?: string[];
   }[];
   zoneOptions: string[];
 }
