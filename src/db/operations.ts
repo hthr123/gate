@@ -412,6 +412,7 @@ export async function recordAssignedCheckpointScan(
       logId,
       siteId,
       timestamp: occurredAt.toISOString(),
+      verifiedCheckpointId: checkpointId,
       guardName: actorUid,
       callsign: actorUid.slice(0, 12),
       type: 'CHECKPOINT',

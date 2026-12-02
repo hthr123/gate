@@ -5,6 +5,7 @@ import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
 import { activityLogs, checkpoints, companies, guards, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
 import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from '../src/db/shift-attendance.ts';
+import { listActivePatrolVisits } from '../src/db/patrol-progress.ts';
 import { recordOverduePatrolCheckpoints } from '../src/db/patrol-deadlines.ts';
 import { recordRosterNoShows } from '../src/db/roster-no-shows.ts';
 import { recordAssignedCheckpointScan, upsertShiftRecord } from '../src/db/operations.ts';
@@ -173,6 +174,25 @@ try {
   const [afterReplay] = await db.select().from(checkpoints)
     .where(and(eq(checkpoints.ownerUid, ownerUid), eq(checkpoints.checkpointId, checkpointId)));
   assert.equal(afterReplay.lastVerifiedScanAt?.toISOString(), recordedAt.toISOString());
+
+  const individualShiftId = 'training-individual-patrol';
+  const visitNow = new Date();
+  const routeStart = new Date(visitNow.getTime() - 120_000);
+  const routeEnd = new Date(visitNow.getTime() + 3_600_000);
+  await upsertShiftRecord(ownerUid, {
+    ...shift, id: individualShiftId, startsAt: routeStart.toISOString(), endsAt: routeEnd.toISOString(),
+  });
+  assert.equal(await linkRosterGuard(attendanceSite, individualShiftId, otherUid), true);
+  assert.deepEqual(await recordGuardAttendance(attendanceSite, otherUid, individualShiftId, 'in', routeStart), routeStart);
+  const beforeAttendance = new Date(routeStart.getTime() - 1000);
+  await recordAssignedCheckpointScan(ownerUid, otherUid, siteId, checkpointId, 'QR',
+    { id: randomUUID(), occurredAt: beforeAttendance });
+  await recordAssignedCheckpointScan(ownerUid, ownerUid, siteId, checkpointId, 'NFC',
+    { id: randomUUID(), occurredAt: new Date(visitNow.getTime() + 1000) });
+  const visits = await listActivePatrolVisits(ownerUid, siteId, new Date(visitNow.getTime() + 2000));
+  assert.deepEqual(visits, [{ shiftId: individualShiftId, checkpointId, verifiedAt: scans[0].timestamp }]);
+  assert.deepEqual(await listActivePatrolVisits(ownerUid, otherSiteId, visitNow), []);
+  assert.deepEqual(await listActivePatrolVisits(otherUid, siteId, visitNow), []);
 
   const replacement = await issueCheckpointReader(targetSite.pk, ownerUid, siteId, checkpointId);
   assert.ok(replacement);

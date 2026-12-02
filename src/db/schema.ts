@@ -411,6 +411,7 @@ export const activityLogs = pgTable(
     logId: text('log_id').notNull(),
     siteId: text('site_id').notNull(),
     timestamp: text('timestamp').notNull(),
+    verifiedCheckpointId: text('verified_checkpoint_id'),
     guardName: text('guard_name').notNull(),
     callsign: text('callsign').notNull(),
     type: text('type').notNull(),
@@ -419,6 +420,8 @@ export const activityLogs = pgTable(
   },
   (table) => [
     uniqueIndex('activity_logs_owner_log_idx').on(table.ownerUid, table.logId),
+    index('activity_verified_patrol_idx').on(table.ownerUid, table.siteId, table.actorUid, table.timestamp)
+      .where(sql`${table.verifiedCheckpointId} is not null`),
   ]
 );
 

@@ -19,6 +19,7 @@ import {
 } from './src/db/organisations.ts';
 import 'dotenv/config';
 import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from './src/db/shift-attendance.ts';
+import { listActivePatrolVisits } from './src/db/patrol-progress.ts';
 import { recordOverduePatrolCheckpoints } from './src/db/patrol-deadlines.ts';
 import { recordRosterNoShows } from './src/db/roster-no-shows.ts';
 import { recordOverdueCriticalAlerts } from './src/db/alert-escalation.ts';
@@ -545,6 +546,8 @@ async function startServer() {
       res.json({
         empty: false,
         workspace,
+        patrolVisits: context.role === 'site_supervisor'
+          ? await listActivePatrolVisits(context.ownerUid, context.siteId) : [],
         site: {
           sitePk: context.sitePk,
           siteId: context.siteId,

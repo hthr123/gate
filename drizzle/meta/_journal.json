@@ -127,6 +127,13 @@
       "when": 1796083217000,
       "tag": "0018_guard_shift_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796083218000,
+      "tag": "0019_verified_patrol_activity",
+      "breakpoints": true
     }
   ]
 }

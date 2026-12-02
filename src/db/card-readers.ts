@@ -81,7 +81,8 @@ export async function recordReaderTap(readerKey: unknown, cardKey: unknown, even
     const logId = 'reader-tap:' + reader.id + ':' + eventId.toLowerCase();
     const [recorded] = await tx.insert(activityLogs).values({
       ownerUid: reader.ownerUid, actorUid: assignment.userUid, logId, siteId: reader.siteId,
-      timestamp: scannedAt.toISOString(), guardName: assignment.userUid,
+      timestamp: scannedAt.toISOString(), verifiedCheckpointId: reader.checkpointId,
+      guardName: assignment.userUid,
       callsign: assignment.userUid.slice(0, 12), type: 'CHECKPOINT',
       message: 'Checkpoint ' + reader.checkpointId + ' scanned via NFC card reader.',
     }).onConflictDoNothing({ target: [activityLogs.ownerUid, activityLogs.logId] })
