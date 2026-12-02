@@ -20,6 +20,12 @@ In addition to the assigned Guard workflows, a site supervisor can:
 - Acknowledge a submitted shift handover. Acknowledgement is conditional on the handover still being unacknowledged and is recorded in the activity log.
 - Review the outstanding hazards recorded in handovers before acknowledging them.
 
+The supervisor portal includes the assigned site's vehicle register. Supervisors can register vehicles with private photos, change registration status, manage temporary approvals and review movements. The server checks the `vehicle_manage` capability for the full register and each photo read. Gatehouse users retain plate search and movement recording.
+
+Gatehouse visitor forms keep entered details until check-in is confirmed. Check-out removes the visitor from the on-site list after the server accepts it.
+
+The PostgreSQL CI job starts a disposable database from the Drizzle schema. It exercises photo storage and site isolation, checkpoint credential rotation, and duplicate suppression during alert escalation. Pilot acceptance still requires authenticated HTTP checks, device tests, and migration rehearsal on a backed-up copy of the target database.
+
 The acknowledgement endpoint requires the pass_down_acknowledge capability. A Guard cannot acknowledge a handover by changing client-side state or calling the endpoint directly.
 
 ## API routes
