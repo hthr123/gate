@@ -60,6 +60,6 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - name: Create schema in disposable database
-        run: bunx drizzle-kit push
+        run: bunx drizzle-kit push --config=drizzle.ci.config.ts
       - name: Exercise vehicle photo and alert persistence
         run: bun run scripts/postgres-integration.ts
