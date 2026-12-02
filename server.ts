@@ -600,16 +600,28 @@ async function startServer() {
   });
 
   app.post('/api/ops/organisations/:companyId/sites/:sitePk/roster/:shiftId/attendance', requireAuth, async (req: AuthRequest, res) => {
-    const { action } = req.body ?? {};
+    const { action, occurredAt } = req.body ?? {};
     if (!req.params.shiftId || req.params.shiftId.length > 160 || (action !== 'in' && action !== 'out')) {
       res.status(400).json({ error: 'Provide a shift and attendance action.' });
       return;
+    }
+    let clientTime: Date | undefined;
+    if (occurredAt !== undefined) {
+      if (typeof occurredAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(occurredAt)) {
+        res.status(400).json({ error: 'Invalid attendance time.' });
+        return;
+      }
+      clientTime = new Date(occurredAt);
+      if (!Number.isFinite(clientTime.getTime()) || clientTime.toISOString() !== occurredAt) {
+        res.status(400).json({ error: 'Invalid attendance time.' });
+        return;
+      }
     }
     try {
       const context = await resolveAssignedSiteContext(
         req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'shift_attendance'
       );
-      const recordedAt = await recordGuardAttendance(context, req.user!.uid, req.params.shiftId, action);
+      const recordedAt = await recordGuardAttendance(context, req.user!.uid, req.params.shiftId, action, new Date(), clientTime);
       if (!recordedAt) {
         res.status(409).json({ error: 'This attendance action is unavailable for your shift.' });
         return;

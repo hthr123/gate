@@ -123,11 +123,16 @@ try {
   assert.equal(await recordGuardAttendance(attendanceSite, ownerUid, rosterId, 'in', rosterNow), null);
   assert.equal(await recordGuardAttendance({ ...attendanceSite, siteId: otherSiteId }, otherUid, rosterId, 'in', rosterNow), null);
   assert.equal(await recordGuardAttendance(attendanceSite, otherUid, rosterId, 'out', rosterNow), null);
+  const phoneArrival = new Date(rosterNow.getTime() - 60_000);
+  const expiredArrival = new Date(rosterNow.getTime() - 86_400_001);
+  assert.equal(await recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow, expiredArrival), null);
+  assert.equal(await recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow,
+    new Date(rosterNow.getTime() + 60_001)), null);
   const arrivals = await Promise.all([
-    recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow),
-    recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow),
+    recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow, phoneArrival),
+    recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow, phoneArrival),
   ]);
-  assert.deepEqual(arrivals, [rosterNow, rosterNow]);
+  assert.deepEqual(arrivals, [phoneArrival, phoneArrival]);
   assert.equal(await linkRosterGuard(attendanceSite, rosterId, otherUid), false);
   assert.equal(await upsertShiftRecord(ownerUid, { ...shift, status: 'SCHEDULED' }), false);
   const departure = new Date(rosterNow.getTime() + 60_000);
@@ -136,6 +141,7 @@ try {
     .filter(record => record.logId.startsWith('roster-attendance:'));
   assert.equal(attendanceLogs.length, 2);
   assert.ok(attendanceLogs.every(record => record.actorUid === otherUid));
+  assert.ok(attendanceLogs.some(record => record.timestamp === phoneArrival.toISOString() && record.message.includes(rosterNow.toISOString())));
 
   const card = await issueGuardCard(targetSite.pk, otherUid);
   const reader = await issueCheckpointReader(targetSite.pk, ownerUid, siteId, checkpointId);

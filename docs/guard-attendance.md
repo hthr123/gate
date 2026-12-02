@@ -7,11 +7,16 @@ Choose the account of the guard named on the roster entry.
 
 On the phone, the signed-in guard opens **My roster**. Clock-in opens 15 minutes
 before roster start and closes at roster end. Clock-out is available after
-self clock-in, including after roster end. Attendance uses server time and
-records the authenticated actor. Concurrent retries return the original receipt.
+self clock-in, including after roster end. Attendance records the authenticated actor. The phone submits its captured time,
+and the audit entry identifies it as phone-reported and includes server receipt time. Concurrent retries return the original receipt.
 The existing supervisor no-show alert remains available for acknowledgement.
 
 An active assignment to the exact site is required at submission time.
-There is no local queue for attendance. A connected phone must receive a
-server receipt before it can show the action as recorded. Verify the workflow
-on a work phone with sample staff before inviting operational users.
+Load My roster while connected before starting an offline shift. The portal
+queues clock-in and clock-out on the device and uploads them in order after
+reconnection, scoped to the same account and site. The server accepts phone
+reported times up to 24 hours old, subject to the roster window. Times more
+than one minute ahead are rejected, and smaller future offsets are clamped to
+server time. Review any rejected item with the supervisor before dismissing it.
+An offline clock-in can still produce a no-show alert before it syncs.
+Verify offline capture and replay on a work phone with sample staff.

@@ -37,7 +37,7 @@ export async function listMyRosterShifts(site: AttendanceSite, actorUid: string,
 }
 
 export async function recordGuardAttendance(
-  site: AttendanceSite, actorUid: string, shiftId: string, action: 'in' | 'out', now = new Date(),
+  site: AttendanceSite, actorUid: string, shiftId: string, action: 'in' | 'out', now = new Date(), clientTime?: Date,
 ) {
   return db.transaction(async tx => {
     const [assignment] = await tx.select({ id: siteAssignments.id }).from(siteAssignments)
@@ -50,23 +50,29 @@ export async function recordGuardAttendance(
 
     const existing = action === 'in' ? shift.clockedInAt : shift.clockedOutAt;
     if (existing) return existing;
+    const claimed = clientTime?.getTime() ?? now.getTime();
+    if (!Number.isFinite(claimed) || claimed < now.getTime() - 86_400_000 ||
+        claimed > now.getTime() + 60_000) return null;
+    const occurredAt = new Date(Math.min(claimed, now.getTime()));
     if (action === 'in') {
       if (shift.status !== 'SCHEDULED' || !shift.startsAt || !shift.endsAt ||
-          now.getTime() < shift.startsAt.getTime() - 15 * 60_000 || now >= shift.endsAt) return null;
-    } else if (shift.status !== 'ACTIVE' || !shift.clockedInAt || now < shift.clockedInAt) {
+          occurredAt.getTime() < shift.startsAt.getTime() - 15 * 60_000 || occurredAt >= shift.endsAt) return null;
+    } else if (shift.status !== 'ACTIVE' || !shift.clockedInAt || occurredAt < shift.clockedInAt) {
       return null;
     }
 
     await tx.update(shifts).set(action === 'in'
-      ? { status: 'ACTIVE', clockedInAt: now }
-      : { status: 'COMPLETED', clockedOutAt: now }
+      ? { status: 'ACTIVE', clockedInAt: occurredAt }
+      : { status: 'COMPLETED', clockedOutAt: occurredAt }
     ).where(eq(shifts.pk, shift.pk));
     await tx.insert(activityLogs).values({
       ownerUid: site.ownerUid, actorUid, logId: `roster-attendance:${shift.pk}:${action}`,
-      siteId: site.siteId, timestamp: now.toISOString(), guardName: shift.guardName,
+      siteId: site.siteId, timestamp: occurredAt.toISOString(), guardName: shift.guardName,
       callsign: shift.callsign, type: 'DISPATCH',
-      message: `Guard clocked ${action} for ${shift.post}.`,
+      message: clientTime
+        ? `Guard clocked ${action} for ${shift.post} using phone-reported time. Received ${now.toISOString()}.`
+        : `Guard clocked ${action} for ${shift.post}.`,
     });
-    return now;
+    return occurredAt;
   });
 }

@@ -381,7 +381,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       <div className="flex gap-2">{onSwitchSite && <button type="button" onClick={onSwitchSite} className="rounded-lg border px-3 py-2 text-sm">Switch site</button>}<button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button></div>
     </header>
     <div className="mx-auto max-w-3xl space-y-5">
-      {assignedSite.role === 'guard' && <GuardAttendance key={base + actorUid} base={base} fetch={authedFetch} />}
+      {assignedSite.role === 'guard' && <GuardAttendance key={base + actorUid} actorUid={actorUid} base={base} fetch={authedFetch} />}
       {pendingScans > 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{pendingScans} checkpoint scan(s) awaiting verification. <button type="button" className="underline" onClick={() => void flushScans()}>Retry upload</button></p>}
       {scanWarning && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{scanWarning}</p>}
       {queuedCount > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{queuedCount} incident report(s) awaiting server confirmation. Keep this device secure and do not clear browser storage.<button type="button" className="ml-2 underline" onClick={() => void flushQueue()}>Retry upload</button></div>}
