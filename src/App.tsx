@@ -156,7 +156,29 @@ function loadInitialState(): PersistedState {
   return getDefaultState();
 }
 
+function SupervisorDemo() {
+  const [taps, setTaps] = useState<Record<string, string>>({});
+  const [guard, setGuard] = useState('');
+  const [checkpoint, setCheckpoint] = useState('');
+  const [report, setReport] = useState('');
+  const [reports, setReports] = useState<string[]>([]);
+  const guards = INITIAL_GUARDS.filter(g => g.siteId === 'northgate');
+  const checkpoints = INITIAL_CHECKPOINTS.filter(c => c.siteId === 'northgate');
+  return <main className="min-h-screen bg-slate-950 text-slate-100 p-4"><div className="mx-auto max-w-xl space-y-5">
+    <header><p className="text-amber-300 text-sm font-bold">DEMO ONLY · Sample data · No live access</p><h1 className="text-2xl font-bold">Watchpost Supervisor</h1><p>{SITES.northgate?.name} · Shift operations</p></header>
+    <section className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-800 p-4">Sample guards <strong className="block text-2xl">{guards.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Simulated checkpoints <strong className="block text-2xl">{Object.keys(taps).length}/{checkpoints.length}</strong></div></section>
+    <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Simulate guard NFC tap</h2><label className="block">Guard card<select className="block w-full bg-slate-900 p-3 rounded" value={guard} onChange={e=>setGuard(e.target.value)}><option value="">Select sample guard</option>{guards.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label><label className="block">Checkpoint<select className="block w-full bg-slate-900 p-3 rounded" value={checkpoint} onChange={e=>setCheckpoint(e.target.value)}><option value="">Select checkpoint</option>{checkpoints.map(c=><option key={c.id} value={c.id}>{c.id}</option>)}</select></label><button disabled={!guard || !checkpoint} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={()=>setTaps(prev=>({...prev,[checkpoint]: (guards.find(g=>g.id===guard)?.name ?? guard)+' · '+new Date().toLocaleTimeString()}))}>Simulate card tap</button>{Object.entries(taps).map(([id,value])=><p key={id} className="text-sm text-green-300">{id}: {value}</p>)}</section>
+    <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Report sample incident</h2><textarea className="w-full bg-slate-900 rounded p-3" value={report} onChange={e=>setReport(e.target.value)} placeholder="Describe the incident"/><button disabled={!report.trim()} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={()=>{setReports(prev=>[report.trim(),...prev]);setReport('')}}>Record demo incident</button>{reports.map((item,i)=><p key={i}>{item}</p>)}</section>
+    <p className="text-sm text-slate-400">Simulation only. Records reset on reload. No authentication, real NFC or server writes.</p><a className="underline" href="/supervisor">Real supervisor sign-in</a>
+  </div></main>;
+}
+
 export default function App() {
+  if (typeof window !== 'undefined' && /^\/supervisor\/demo\/?$/i.test(window.location.pathname) && isDemoPreviewEnabled(import.meta.env.VITE_DEMO_MODE, window.location.hostname)) return <SupervisorDemo />;
+  return <WatchpostApp />;
+}
+
+function WatchpostApp() {
   const initial = useMemo(() => loadInitialState(), []);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
