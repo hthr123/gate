@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
+import { findRecentPilotGuardAccount, getOrCreateUser } from '../src/db/users.ts';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
 import { activityLogs, checkpoints, companies, guards, pushAlerts, shifts, siteAssignments, sites, users } from '../src/db/schema.ts';
@@ -48,6 +49,15 @@ try {
     { ...sampleSite, ownerUid, siteId: otherSiteId },
     { ...sampleSite, ownerUid: otherUid, siteId },
   ]);
+
+  const signedInAt = new Date();
+  await getOrCreateUser(otherUid, 'Other@Example.test', null, signedInAt);
+  assert.equal(await findRecentPilotGuardAccount('other@example.test', signedInAt), otherUid);
+  assert.equal(await findRecentPilotGuardAccount('other@example.test', new Date(signedInAt.getTime() + 900_001)), null);
+  await getOrCreateUser(ownerUid, 'other@example.test', null, signedInAt);
+  assert.equal(await findRecentPilotGuardAccount('other@example.test', signedInAt), null);
+  await getOrCreateUser(ownerUid, 'owner@example.test');
+  assert.equal(await findRecentPilotGuardAccount('owner@example.test', signedInAt), null);
 
   const photo = Buffer.from([0xff, 0xd8, 0x01, 0xff, 0xd9]);
   const vehicle = await registerVehicle(ownerUid, ownerUid, siteId, {

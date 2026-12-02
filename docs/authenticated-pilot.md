@@ -18,3 +18,13 @@ Leave `VITE_DEMO_MODE` disabled in the pilot build. A valid Firebase token with 
 4. Verify the record is visible to the assigned Supervisor, survives an application restart and is inaccessible to a user assigned only to a different site.
 5. Repeat with an incident entered offline. Reconnect as the same Guard and confirm it syncs once at the selected site.
 6. Record the tested commit, device, connection, roles and outcome. Record NFC hardware and APK testing separately.
+
+## Sample pilot site roles without a service account key
+
+In the Railway pilot environment, `WATCHPOST_PILOT_ACCOUNT_DIRECTORY=true`
+allows authorised site administrators to assign a guard, supervisor or
+Gatehouse role to an account that signed in to this workspace with verified
+Google credentials within the last 15 minutes. Ask each tester to sign out
+and back in immediately before assignment. The server matches the verified
+email to one Firebase UID and stores the assignment against that UID.
+Company-level email lookup still uses the Firebase Admin API.

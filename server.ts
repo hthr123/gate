@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
-import { getOrCreateUser } from './src/db/users.ts';
+import { findRecentPilotGuardAccount, getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
 import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
@@ -129,8 +129,8 @@ async function startServer() {
     }
     try {
       await createPool().query(`
-        SELECT sh.clocked_in_at, l.verified_checkpoint_id
-        FROM shifts sh CROSS JOIN activity_logs l LIMIT 0
+        SELECT sh.clocked_in_at, l.verified_checkpoint_id, u.verified_google_sign_in_at
+        FROM shifts sh CROSS JOIN activity_logs l CROSS JOIN users u LIMIT 0
       `);
       res.json({ ok: true });
     } catch {
@@ -458,23 +458,31 @@ async function startServer() {
         return;
       }
 
-      // Authorize before querying Firebase by email to prevent account-existence probing.
+      // Authorize before looking up the account.
       await listSiteAssignmentsForCompany(req.user!.uid, companyId);
-      const firebaseUser = await adminAuth.getUserByEmail(email);
-      if (!firebaseUser.emailVerified) {
-        res.status(400).json({ error: 'The user must verify their email before being assigned.' });
-        return;
+      let targetUid: string;
+      if (process.env.WATCHPOST_PILOT_ACCOUNT_DIRECTORY === 'true' &&
+          process.env.RAILWAY_ENVIRONMENT_NAME === 'pilot') {
+        const uid = await findRecentPilotGuardAccount(email);
+        if (!uid) {
+          res.status(404).json({ error: 'Ask the test account to sign in with Google within the last 15 minutes, then try again.' });
+          return;
+        }
+        targetUid = uid;
+      } else {
+        const firebaseUser = await adminAuth.getUserByEmail(email);
+        if (!firebaseUser.emailVerified) {
+          res.status(400).json({ error: 'The user must verify their email before being assigned.' });
+          return;
+        }
+        targetUid = firebaseUser.uid;
+        await getOrCreateUser(targetUid, firebaseUser.email || email, firebaseUser.displayName || null);
       }
-      await getOrCreateUser(
-        firebaseUser.uid,
-        firebaseUser.email || email,
-        firebaseUser.displayName || null
-      );
       const assignment = await assignUserToCompanySite(
         req.user!.uid,
         companyId,
         sitePk,
-        firebaseUser.uid,
+        targetUid,
         role
       );
       res.status(201).json({ assignment, operationalAccessEnabled: true });

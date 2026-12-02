@@ -34,10 +34,15 @@ export const requireAuth = async (
   }
 
   try {
+    const verifiedGoogleSignInAt = decodedToken.email &&
+      decodedToken.email_verified === true &&
+      decodedToken.firebase.sign_in_provider === 'google.com'
+      ? new Date(decodedToken.auth_time * 1000) : null;
     await getOrCreateUser(
       decodedToken.uid,
       decodedToken.email || '',
-      typeof decodedToken.name === 'string' ? decodedToken.name : null
+      typeof decodedToken.name === 'string' ? decodedToken.name : null,
+      verifiedGoogleSignInAt
     );
   } catch (error) {
     console.error('Unable to prepare the authenticated workspace:', error);
