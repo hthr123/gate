@@ -18,6 +18,7 @@ import {
   revokeCompanyMembership,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
+import { recordRosterNoShows } from './src/db/roster-no-shows.ts';
 import { recordOverdueCriticalAlerts } from './src/db/alert-escalation.ts';
 import express from 'express';
 import path from 'node:path';
@@ -55,6 +56,7 @@ import {
   upsertPushAlertRecord,
   upsertSensorRecord,
   upsertShiftRecord,
+  shiftSchedule,
   upsertSiteRecord,
   upsertVisitorRecord,
   upsertPassDownLogRecord,
@@ -1343,8 +1345,14 @@ async function startServer() {
         shift?: ShiftAssignment;
         guard?: Guard;
       };
-      if (!shift || !shift.id) {
+      if (!shift || !shift.id || !['SCHEDULED', 'ACTIVE', 'COMPLETED'].includes(shift.status)) {
         res.status(400).json({ error: 'Invalid shift payload.' });
+        return;
+      }
+      try {
+        shiftSchedule(shift);
+      } catch (error) {
+        res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid roster dates.' });
         return;
       }
       await upsertShiftRecord(uid, shift);
@@ -2015,24 +2023,29 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Watchpost server listening on port ${PORT}`);
-    startAlertEscalation();
+    startAlertChecks();
   });
 }
 
 
 // Store one escalation per alert in the existing site activity history.
-function startAlertEscalation() {
-  if (process.env.WATCHPOST_ALERT_ESCALATION !== 'true' ||
-      process.env.VITE_DEMO_MODE === 'true') return;
+function startAlertChecks() {
+  const checks = [];
+  if (process.env.WATCHPOST_ALERT_ESCALATION === 'true') checks.push(recordOverdueCriticalAlerts);
+  if (process.env.WATCHPOST_ROSTER_ALERTS === 'true') checks.push(recordRosterNoShows);
+  if (!checks.length || process.env.VITE_DEMO_MODE === 'true') return;
 
   let running = false;
   const check = async () => {
     if (running) return;
     running = true;
     try {
-      await recordOverdueCriticalAlerts();
+      const results = await Promise.allSettled(checks.map(run => run()));
+      for (const result of results) {
+        if (result.status === 'rejected') console.error('Watchpost alert check failed:', result.reason);
+      }
     } catch (error) {
-      console.error('Watchpost alert escalation check failed:', error);
+      console.error('Watchpost alert check failed:', error);
     } finally {
       running = false;
     }

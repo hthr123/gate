@@ -64,7 +64,7 @@ export interface PushAlert {
   id: string;
   siteId: SiteId;
   sensorCode: string;
-  sensorType: SensorType;
+  sensorType: SensorType | 'ROSTER';
   zone: string;
   x: number;
   y: number;
@@ -228,6 +228,8 @@ export interface ShiftAssignment {
   guardName: string;
   callsign: string;
   status: ShiftStatus;
+  startsAt?: string;
+  endsAt?: string;
 }
 
 export type VisitorPurpose =

@@ -280,6 +280,8 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         guardName: sh.guardName,
         callsign: sh.callsign,
         status: sh.status as ShiftStatus,
+        startsAt: sh.startsAt?.toISOString(),
+        endsAt: sh.endsAt?.toISOString(),
       })),
       activity: logRows.map((l) => ({
         id: l.logId,
@@ -756,6 +758,7 @@ export async function bootstrapWorkspaceForUser(
               guardName: sh.guardName,
               callsign: sh.callsign,
               status: sh.status,
+              ...shiftSchedule(sh),
             }))
           )
           .onConflictDoNothing();
@@ -1158,6 +1161,23 @@ export async function acknowledgeAssignedAlert(
   });
 }
 
+export function shiftSchedule(shift: ShiftAssignment) {
+  if (shift.startsAt === undefined && shift.endsAt === undefined) return {};
+  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+  if (typeof shift.startsAt !== 'string' || typeof shift.endsAt !== 'string' ||
+      !iso.test(shift.startsAt) || !iso.test(shift.endsAt)) {
+    throw new Error('Provide both roster dates in UTC.');
+  }
+  const startsAt = new Date(shift.startsAt);
+  const endsAt = new Date(shift.endsAt);
+  if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) ||
+      startsAt.toISOString() !== shift.startsAt || endsAt.toISOString() !== shift.endsAt ||
+      endsAt <= startsAt) {
+    throw new Error('Roster end must follow a valid roster start.');
+  }
+  return { startsAt, endsAt };
+}
+
 export async function upsertShiftRecord(uid: string, shift: ShiftAssignment) {
   try {
     await assertOwnedSite(uid, shift.siteId);
@@ -1174,11 +1194,14 @@ export async function upsertShiftRecord(uid: string, shift: ShiftAssignment) {
         guardName: shift.guardName,
         callsign: shift.callsign,
         status: shift.status,
+        ...shiftSchedule(shift),
       })
       .onConflictDoUpdate({
         target: [shifts.ownerUid, shifts.shiftId],
+        setWhere: eq(shifts.siteId, shift.siteId),
         set: {
           status: shift.status,
+          ...shiftSchedule(shift),
         },
       });
   } catch (error) {

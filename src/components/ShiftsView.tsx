@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { CalendarClock, CheckCircle2, Play } from 'lucide-react';
 import { ShiftAssignment, ShiftStatus } from '../types';
 
 interface ShiftsViewProps {
   siteName: string;
   shifts: ShiftAssignment[];
+  onSaveShiftSchedule: (shift: ShiftAssignment) => Promise<void>;
   onUpdateShiftStatus: (shiftId: string, nextStatus: ShiftStatus) => void;
 }
 
@@ -11,6 +13,7 @@ export function ShiftsView({
   siteName,
   shifts,
   onUpdateShiftStatus,
+  onSaveShiftSchedule,
 }: ShiftsViewProps) {
   const shiftGroups: ('Night' | 'Morning' | 'Swing')[] = [
     'Night',
@@ -110,6 +113,8 @@ export function ShiftsView({
                             </td>
                             <td className="py-3 px-4 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                               {row.window}
+                              {row.status === 'SCHEDULED' && <ShiftScheduleEditor shift={row} onSave={onSaveShiftSchedule} />}
+                              {row.status !== 'SCHEDULED' && row.startsAt && <div>{new Date(row.startsAt).toLocaleString()}</div>}
                             </td>
                             <td className="py-3 px-4">
                               <span
@@ -175,5 +180,53 @@ export function ShiftsView({
         })}
       </div>
     </div>
+  );
+}
+
+function localInputValue(iso?: string) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function ShiftScheduleEditor({ shift, onSave }: {
+  shift: ShiftAssignment;
+  onSave: (shift: ShiftAssignment) => Promise<void>;
+}) {
+  const [start, setStart] = useState(localInputValue(shift.startsAt));
+  const [end, setEnd] = useState(localInputValue(shift.endsAt));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  return (
+    <details className="mt-2 text-xs">
+      <summary className="cursor-pointer underline">
+        {shift.startsAt ? new Date(shift.startsAt).toLocaleString() : 'Set roster dates'}
+      </summary>
+      <form className="grid gap-2 py-2" onSubmit={async event => {
+        event.preventDefault();
+        setMessage('');
+        const startsAt = new Date(start);
+        const endsAt = new Date(end);
+        if (!start || !end || !(endsAt > startsAt)) {
+          setMessage('Enter a start and a later end.');
+          return;
+        }
+        setSaving(true);
+        try {
+          await onSave({ ...shift, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() });
+          setMessage('Roster dates saved.');
+        } catch (error) {
+          setMessage(error instanceof Error ? error.message : 'Unable to save roster dates.');
+        } finally {
+          setSaving(false);
+        }
+      }}>
+        <label>Start (local time) <input required type="datetime-local" value={start} onChange={event => setStart(event.target.value)} /></label>
+        <label>End (local time) <input required type="datetime-local" value={end} onChange={event => setEnd(event.target.value)} /></label>
+        <button type="submit" className="justify-self-start underline" disabled={saving}>Save dates</button>
+        {message && <span role="status">{message}</span>}
+      </form>
+    </details>
   );
 }

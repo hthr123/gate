@@ -113,6 +113,13 @@
       "when": 1796083215000,
       "tag": "0016_guard_card_readers",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796083216000,
+      "tag": "0017_dated_shift_roster",
+      "breakpoints": true
     }
   ]
 }

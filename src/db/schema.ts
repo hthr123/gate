@@ -380,6 +380,8 @@ export const shifts = pgTable(
       .notNull()
       .references(() => users.uid, { onDelete: 'cascade' }),
     shiftId: text('shift_id').notNull(),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
     siteId: text('site_id').notNull(),
     shiftName: text('shift_name').notNull(),
     window: text('window').notNull(),
@@ -391,6 +393,7 @@ export const shifts = pgTable(
   },
   (table) => [
     uniqueIndex('shifts_owner_shift_idx').on(table.ownerUid, table.shiftId),
+    index('shifts_status_starts_idx').on(table.status, table.startsAt),
   ]
 );
 

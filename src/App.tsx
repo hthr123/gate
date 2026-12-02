@@ -1697,6 +1697,17 @@ function WatchpostApp() {
     }).catch(console.error);
   };
 
+  const handleSaveShiftSchedule = async (shift: ShiftAssignment) => {
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/shifts', {
+        method: 'PATCH',
+        body: JSON.stringify({ shift }),
+      });
+      if (!response.ok) throw new Error('Unable to save the roster dates.');
+    }
+    setShifts(current => current.map(item => item.id === shift.id ? shift : item));
+  };
+
   const handleRequestBrowserPush = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     try {
@@ -2258,6 +2269,7 @@ function WatchpostApp() {
               siteName={activeSite.name}
               shifts={siteShifts}
               onUpdateShiftStatus={handleUpdateShiftStatus}
+              onSaveShiftSchedule={handleSaveShiftSchedule}
             />
           )}
 

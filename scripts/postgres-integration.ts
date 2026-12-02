@@ -4,7 +4,8 @@ import { and, eq } from 'drizzle-orm';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
 import { activityLogs, checkpoints, companies, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
-import { recordAssignedCheckpointScan } from '../src/db/operations.ts';
+import { recordRosterNoShows } from '../src/db/roster-no-shows.ts';
+import { recordAssignedCheckpointScan, upsertShiftRecord } from '../src/db/operations.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from '../src/db/checkpoint-credentials.ts';
 import { issueCheckpointReader, issueGuardCard, recordReaderTap } from '../src/db/card-readers.ts';
 import { getVehiclePhoto, listGatehouseVehicleMatches, registerVehicle } from '../src/db/vehicles.ts';
@@ -84,6 +85,27 @@ try {
   assert.equal(events[0].type, 'ALERT');
   assert.match(events[0].message, /Overdue sample/);
   console.log('Concurrent escalation checks and repeat execution passed.');
+
+  const rosterNow = new Date('2026-12-02T10:00:00.000Z');
+  const shift = {
+    id: 'training-roster', siteId, shiftName: 'Morning', window: 'Sample window',
+    post: 'Main gate', guardId: 'training-guard', guardName: 'Sample Guard', callsign: 'G1',
+    status: 'SCHEDULED',
+  } as const;
+  await upsertShiftRecord(ownerUid, shift);
+  await upsertShiftRecord(ownerUid, {
+    ...shift, startsAt: '2026-12-02T09:30:00.000Z', endsAt: '2026-12-02T13:30:00.000Z',
+  });
+  await upsertShiftRecord(ownerUid, {
+    ...shift, id: 'training-arrived', status: 'ACTIVE',
+    startsAt: '2026-12-02T09:30:00.000Z', endsAt: '2026-12-02T13:30:00.000Z',
+  });
+  await Promise.all([recordRosterNoShows(rosterNow), recordRosterNoShows(rosterNow)]);
+  await recordRosterNoShows(rosterNow);
+  const noShows = (await db.select().from(pushAlerts).where(eq(pushAlerts.ownerUid, ownerUid)))
+    .filter(alert => alert.alertId.startsWith('roster-no-show:'));
+  assert.equal(noShows.length, 1);
+  assert.equal(noShows[0].siteId, siteId);
 
   const [company] = await db.insert(companies).values({ name: 'Sample company' }).returning();
   const [targetSite] = await db.update(sites).set({ companyId: company.id })
