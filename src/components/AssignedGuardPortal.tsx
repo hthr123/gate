@@ -178,6 +178,10 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
   const submitIncident = async (event: FormEvent) => {
     event.preventDefault();
     if (!incidentTitle.trim() || !description.trim() || auth.currentUser?.uid !== actorUid) return;
+    if (incidentTitle.trim().length > 240 || incidentZone.trim().length > 160 || description.trim().length > 12000) {
+      setError('Incident title must be at most 240 characters, location 160 characters and description 12,000 characters. Shorten the report before saving.');
+      return;
+    }
     setSaving(true); setError(''); setNotice('');
     try {
       const incident: Incident = {
