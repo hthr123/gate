@@ -30,3 +30,36 @@ jobs:
         run: bun run lint
       - name: Production build
         run: bun run build
+
+  postgres:
+    name: PostgreSQL operations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: watchpost_ci
+          POSTGRES_USER: watchpost_ci
+          POSTGRES_PASSWORD: watchpost_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U watchpost_ci -d watchpost_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SQL_HOST: 127.0.0.1
+      SQL_DB_NAME: watchpost_ci
+      SQL_USER: watchpost_ci
+      SQL_PASSWORD: watchpost_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Create schema in disposable database
+        run: bunx drizzle-kit push
+      - name: Exercise vehicle photo and alert persistence
+        run: bun run scripts/postgres-integration.ts

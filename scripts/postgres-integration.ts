@@ -1,0 +1,68 @@
+import { strict as assert } from 'node:assert';
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { createPool, db } from '../src/db/index.ts';
+import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
+import { activityLogs, pushAlerts, sites, users } from '../src/db/schema.ts';
+import { getVehiclePhoto, listGatehouseVehicleMatches, registerVehicle } from '../src/db/vehicles.ts';
+
+if (process.env.CI !== 'true' || process.env.SQL_HOST !== '127.0.0.1' ||
+    process.env.SQL_DB_NAME !== 'watchpost_ci') {
+  throw new Error('This script requires the disposable CI database.');
+}
+
+try {
+  const ownerUid = randomUUID();
+  const otherUid = randomUUID();
+  const siteId = 'training-site';
+  const otherSiteId = 'second-training-site';
+  const sampleSite = {
+    name: 'Sample site', address: 'Sample address', timezoneLabel: 'UTC',
+    buildings: [], gates: [], patrolRoutes: [], zoneOptions: [],
+  };
+  await db.insert(users).values([
+    { uid: ownerUid, email: 'owner@example.test' }, { uid: otherUid, email: 'other@example.test' },
+  ]);
+  await db.insert(sites).values([
+    { ...sampleSite, ownerUid, siteId },
+    { ...sampleSite, ownerUid, siteId: otherSiteId },
+    { ...sampleSite, ownerUid: otherUid, siteId },
+  ]);
+
+  const photo = Buffer.from([0xff, 0xd8, 0x01, 0xff, 0xd9]);
+  const vehicle = await registerVehicle(ownerUid, ownerUid, siteId, {
+    plateNumber: 'DEMO123', make: 'Sample', model: 'Training', colour: 'Blue',
+    registeredOwner: 'Sample driver', photographJpeg: photo.toString('base64'),
+  });
+  assert.deepEqual(await getVehiclePhoto(ownerUid, siteId, vehicle.id), photo);
+  assert.equal(await getVehiclePhoto(ownerUid, otherSiteId, vehicle.id), null);
+  assert.equal(await getVehiclePhoto(otherUid, siteId, vehicle.id), null);
+  const [gatehouseMatch] = await listGatehouseVehicleMatches(ownerUid, siteId, 'DEMO');
+  assert.equal(gatehouseMatch.id, vehicle.id);
+  assert.equal('image' in gatehouseMatch, false);
+  assert.equal('photographUrl' in gatehouseMatch, false);
+  console.log('Vehicle photo round trip and site and owner isolation passed.');
+
+  const old = new Date(Date.now() - 10 * 60_000);
+  const critical = {
+    ownerUid, siteId, sensorCode: 'TEST', sensorType: 'MOTION_SENSOR', zone: 'Sample zone',
+    x: 0, y: 0, severity: 'CRITICAL', title: 'Overdue sample', message: 'Sample alert',
+    detectedAt: old.toISOString(), targetGuardIds: [], targetGuardCallsigns: [],
+    acknowledgedByCallsigns: [], status: 'ACTIVE', deliveryChannel: 'IN_APP_ONLY', createdAt: old,
+  };
+  await db.insert(pushAlerts).values([
+    { ...critical, alertId: 'overdue' },
+    { ...critical, alertId: 'acknowledged', status: 'ACKNOWLEDGED' },
+    { ...critical, alertId: 'recent', createdAt: new Date() },
+  ]);
+  await Promise.all([recordOverdueCriticalAlerts(), recordOverdueCriticalAlerts()]);
+  await recordOverdueCriticalAlerts();
+  const events = await db.select().from(activityLogs).where(eq(activityLogs.ownerUid, ownerUid));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].siteId, siteId);
+  assert.equal(events[0].type, 'ALERT');
+  assert.match(events[0].message, /Overdue sample/);
+  console.log('Concurrent escalation checks and repeat execution passed.');
+} finally {
+  await createPool().end();
+}
