@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { CardReaderProvisioning } from './CardReaderProvisioning';
+import { SupervisorIncidentPhotos } from './SupervisorIncidentPhotos';
+import type { IncidentPhoto } from '../types';
 import { VehiclesView } from './VehiclesView';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { auth } from '../lib/firebase';
@@ -45,6 +47,8 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
   const [incidentZone, setIncidentZone] = useState('');
   const [severity, setSeverity] = useState<IncidentSeverity>(IncidentSeverity.MEDIUM);
   const [description, setDescription] = useState('');
+  const [incidentPhotos, setIncidentPhotos] = useState<IncidentPhoto[]>([]);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const queueKey = 'watchpost.incidents.v1:' + JSON.stringify([actorUid, assignedSite.companyId, assignedSite.sitePk]);
   const [queuedCount, setQueuedCount] = useState(0);
@@ -198,7 +202,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
 
   const submitIncident = async (event: FormEvent) => {
     event.preventDefault();
-    if (!incidentTitle.trim() || !description.trim() || auth.currentUser?.uid !== actorUid) return;
+    if (photoBusy || saving || !incidentTitle.trim() || !description.trim() || auth.currentUser?.uid !== actorUid) return;
     if (incidentTitle.trim().length > 240 || incidentZone.trim().length > 160 || description.trim().length > 12000) {
       setError('Incident title must be at most 240 characters, location 160 characters and description 12,000 characters. Shorten the report before saving.');
       return;
@@ -210,13 +214,14 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
         zone: incidentZone.trim() || 'Unspecified', x: 0, y: 0, severity,
         status: IncidentStatus.OPEN, reportedAt: new Date().toISOString(), assignedGuardId: '',
         assignedGuardName: 'Reporting officer', description: description.trim(),
+        photoEvidence: incidentPhotos,
       };
       const records = readQueue();
       if (records.length >= 100) throw new Error('Local incident queue is full. Synchronise existing reports first.');
       records.push(incident);
       localStorage.setItem(queueKey, JSON.stringify(records));
       setQueuedCount(records.length);
-      setIncidentTitle(''); setIncidentZone(''); setSeverity(IncidentSeverity.MEDIUM); setDescription('');
+      setIncidentTitle(''); setIncidentZone(''); setSeverity(IncidentSeverity.MEDIUM); setDescription(''); setIncidentPhotos([]);
       setNotice('Incident saved on this device. Pending reports upload when connected.');
       await flushQueue();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save incident.'); }
@@ -413,12 +418,13 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
             <select value={severity} onChange={e=>setSeverity(e.target.value as IncidentSeverity)} className="w-full rounded-lg border bg-transparent px-3 py-3 text-sm"><option value="LOW">Low severity</option><option value="MEDIUM">Medium severity</option><option value="HIGH">High severity</option><option value="CRITICAL">Critical severity</option></select>
           </div>
           <textarea required maxLength={12000} rows={4} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Describe what happened, who or what is affected, and action already taken…" className="w-full rounded-lg border bg-transparent px-3 py-3 text-sm"/>
-          <button disabled={saving || !incidentTitle.trim() || !description.trim()} className="w-full rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{saving ? 'Submitting…' : 'Submit incident report'}</button>
+          <SupervisorIncidentPhotos photos={incidentPhotos} onChange={setIncidentPhotos} busy={photoBusy} onBusy={setPhotoBusy} disabled={saving}/>
+          <button disabled={saving || photoBusy || !incidentTitle.trim() || !description.trim()} className="w-full rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{saving ? 'Submitting…' : 'Submit incident report'}</button>
         </form>
       </section>
       <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-3 flex items-center gap-2"><ClipboardList className="h-5 w-5 text-slate-500"/><h2 className="font-semibold">Recent site incidents</h2></div>
-        {sortedIncidents.length ? <ul className="divide-y dark:divide-slate-800">{sortedIncidents.map(item=><li key={item.id} className="py-3"><div className="flex justify-between gap-3"><strong className="text-sm">{item.title}</strong><span className="text-xs text-slate-500">{item.status}</span></div><p className="mt-1 text-xs text-slate-500">{item.zone} · {item.severity} · {item.reportedAt}</p><p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{item.description}</p>{assignedSite.role === 'site_supervisor' && item.status !== IncidentStatus.RESOLVED && <div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={resolutionNotes[item.id] ?? ''} onChange={e=>setResolutionNotes(current=>({...current,[item.id]:e.target.value}))} maxLength={4000} placeholder="Record resolution / action taken" className="min-w-0 flex-1 rounded-lg border bg-transparent px-3 py-2 text-sm"/><button type="button" disabled={resolvingId === item.id || !(resolutionNotes[item.id] ?? '').trim()} onClick={()=>void resolveIncident(item.id)} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{resolvingId === item.id ? 'Saving…' : 'Resolve incident'}</button></div>}</li>)}</ul> : <p className="text-sm text-slate-500">No incident reports are available.</p>}
+        {sortedIncidents.length ? <ul className="divide-y dark:divide-slate-800">{sortedIncidents.map(item=><li key={item.id} className="py-3"><div className="flex justify-between gap-3"><strong className="text-sm">{item.title}</strong><span className="text-xs text-slate-500">{item.status}</span></div><p className="mt-1 text-xs text-slate-500">{item.zone} · {item.severity} · {item.reportedAt}</p><p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{item.description}</p>{!!item.photoEvidence?.length && <div className="mt-2 grid grid-cols-2 gap-2">{item.photoEvidence.filter(photo=>/^data:image\/(jpeg|png|webp);base64,/i.test(photo.dataUrl)).map(photo=><img key={photo.id} src={photo.dataUrl} alt={photo.name} className="w-full rounded"/>)}</div>}{assignedSite.role === 'site_supervisor' && item.status !== IncidentStatus.RESOLVED && <div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={resolutionNotes[item.id] ?? ''} onChange={e=>setResolutionNotes(current=>({...current,[item.id]:e.target.value}))} maxLength={4000} placeholder="Record resolution / action taken" className="min-w-0 flex-1 rounded-lg border bg-transparent px-3 py-2 text-sm"/><button type="button" disabled={resolvingId === item.id || !(resolutionNotes[item.id] ?? '').trim()} onClick={()=>void resolveIncident(item.id)} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{resolvingId === item.id ? 'Saving…' : 'Resolve incident'}</button></div>}</li>)}</ul> : <p className="text-sm text-slate-500">No incident reports are available.</p>}
       </section>
     </div>
     {scannerOpen && site && <SecureCheckpointScannerModal site={site} checkpoints={checkpoints} guards={[]} onScanComplete={handleScan} onClose={()=>setScannerOpen(false)}/>}
