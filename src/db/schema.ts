@@ -12,6 +12,7 @@ import {
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type {
@@ -83,7 +84,7 @@ export const clients = pgTable(
   },
   (table) => [
     uniqueIndex('clients_company_name_idx').on(table.companyId, table.name),
-    uniqueIndex('clients_id_company_idx').on(table.id, table.companyId),
+    unique('clients_id_company_idx').on(table.id, table.companyId),
   ]
 );
 
@@ -205,7 +206,7 @@ export const sites = pgTable(
       name: 'sites_client_company_fk',
       columns: [table.clientId, table.companyId],
       foreignColumns: [clients.id, clients.companyId],
-    }),
+    }).onDelete('restrict'),
   ]
 );
 
