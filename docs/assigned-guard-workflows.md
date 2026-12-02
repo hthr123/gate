@@ -46,3 +46,17 @@ All routes require Firebase authentication and resolve site access server-side. 
 - Incident reports are saved in browser storage, scoped by reporter, company and site. Sync requires the same signed-in reporter and a current site assignment. Reports stay queued until the server confirms receipt. Rejected reports remain on the device for supervisor follow-up.
 - Keep the portal available on the reporting device. Browser storage can be cleared and is readable by anyone with access to that browser profile. Offline handover submission and cold-start offline access still require pilot validation.
 - Live Firebase/PostgreSQL end-to-end testing and on-device pilot testing remain required before operational rollout.
+
+## Offline checkpoint scans
+
+An already-open assigned portal saves scans locally until the server verifies
+them. The queue is scoped to the signed-in account and selected site. Pending
+scans include the tag credential, so use a managed phone with a screen lock
+and protect its browser storage. Successfully uploaded scans are removed.
+Rejected scans keep a local receipt without the credential. Tell the supervisor
+about any rejection and repeat the scan if possible.
+
+On sync, the server checks the current assignment and tag credential, accepts
+client-reported scan times up to 24 hours old, and deduplicates retries.
+An older scan appears in history without replacing the checkpoint's most recent
+verification. The phone's reported time is not independently verified.

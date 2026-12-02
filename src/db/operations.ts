@@ -1,5 +1,5 @@
-import { and, desc, eq, isNull, or } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
 import { db } from './index.ts';
 import {
   activityLogs,
@@ -387,19 +387,42 @@ export async function recordAssignedCheckpointScan(
   actorUid: string,
   siteId: string,
   checkpointId: string,
-  method: 'NFC' | 'QR' = 'NFC'
+  method: 'NFC' | 'QR' = 'NFC',
+  replay?: { id: string; occurredAt: Date },
 ): Promise<void> {
   if (!ownerUid || !actorUid || !siteId || !checkpointId || checkpointId.length > 160) {
     throw new Error('Invalid checkpoint scan details.');
   }
+  const timestamp = new Date();
+  const occurredAt = replay?.occurredAt ?? timestamp;
+  const logId = replay
+    ? 'checkpoint-scan:' + createHash('sha256')
+        .update(JSON.stringify([actorUid, siteId, checkpointId, replay.id])).digest('hex')
+    : randomUUID();
+
   await db.transaction(async (tx) => {
+    const [receipt] = await tx.insert(activityLogs).values({
+      ownerUid,
+      actorUid,
+      logId,
+      siteId,
+      timestamp: occurredAt.toISOString(),
+      guardName: actorUid,
+      callsign: actorUid.slice(0, 12),
+      type: 'CHECKPOINT',
+      message: `Checkpoint ${checkpointId} scanned via ${method}.`,
+    }).onConflictDoNothing({ target: [activityLogs.ownerUid, activityLogs.logId] })
+      .returning({ logId: activityLogs.logId });
+    if (!receipt) return;
+
+    const newer = sql`(${checkpoints.lastVerifiedScanAt} is null or ${checkpoints.lastVerifiedScanAt} <= ${occurredAt.toISOString()}::timestamp)`;
     const [checkpoint] = await tx.update(checkpoints)
       .set({
-        lastScannedSecAgo: 0,
-        lastVerifiedScanAt: new Date(),
-        status: 'VERIFIED',
-        lastGuardName: actorUid,
-        updatedAt: new Date(),
+        lastScannedSecAgo: sql`case when ${newer} then ${Math.floor((timestamp.getTime() - occurredAt.getTime()) / 1000)} else ${checkpoints.lastScannedSecAgo} end`,
+        lastVerifiedScanAt: sql`case when ${newer} then ${occurredAt.toISOString()}::timestamp else ${checkpoints.lastVerifiedScanAt} end`,
+        status: sql`case when ${newer} then 'VERIFIED' else ${checkpoints.status} end`,
+        lastGuardName: sql`case when ${newer} then ${actorUid} else ${checkpoints.lastGuardName} end`,
+        updatedAt: timestamp,
       })
       .where(and(
         eq(checkpoints.ownerUid, ownerUid),
@@ -408,18 +431,6 @@ export async function recordAssignedCheckpointScan(
       ))
       .returning({ checkpointId: checkpoints.checkpointId });
     if (!checkpoint) throw new Error('Checkpoint not found at this assigned site.');
-
-    await tx.insert(activityLogs).values({
-      ownerUid,
-      actorUid,
-      logId: randomUUID(),
-      siteId,
-      timestamp: new Date().toISOString(),
-      guardName: actorUid,
-      callsign: actorUid.slice(0, 12),
-      type: 'CHECKPOINT',
-      message: `Checkpoint ${checkpointId} scanned via ${method}.`,
-    });
   });
 }
 

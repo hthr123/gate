@@ -671,6 +671,19 @@ async function startServer() {
       const checkpointId = String(req.params.checkpointId || '');
       const credential = req.body?.credential;
       const method = req.body?.method;
+      const { scanId, scannedAt } = req.body ?? {};
+      let replay: { id: string; occurredAt: Date } | undefined;
+      if (scanId !== undefined || scannedAt !== undefined) {
+        const now = Date.now();
+        const time = typeof scannedAt === 'string' ? Date.parse(scannedAt) : NaN;
+        if (typeof scanId !== 'string' ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scanId) ||
+            !Number.isFinite(time) || time < now - 86_400_000 || time > now + 60_000) {
+          res.status(400).json({ error: 'Queued scans must have a valid ID and a scan time within the last 24 hours.' });
+          return;
+        }
+        replay = { id: scanId.toLowerCase(), occurredAt: new Date(Math.min(time, now)) };
+      }
       if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
           !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
           !checkpointId.trim() || checkpointId.length > 160 ||
@@ -690,7 +703,7 @@ async function startServer() {
         return;
       }
       await recordAssignedCheckpointScan(
-        context.ownerUid, req.user!.uid, context.siteId, checkpointId, method
+        context.ownerUid, req.user!.uid, context.siteId, checkpointId, method, replay
       );
       res.json({ ok: true, actorUid: req.user!.uid });
     } catch (error) {
@@ -705,7 +718,7 @@ async function startServer() {
         return;
       }
       console.error('POST assigned checkpoint scan error:', error);
-      res.status(400).json({ error: 'Unable to record checkpoint scan.' });
+      res.status(503).json({ error: 'Unable to record checkpoint scan. Try again.' });
     }
   });
 

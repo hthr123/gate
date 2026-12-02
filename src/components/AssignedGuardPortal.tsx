@@ -132,17 +132,81 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     };
   }, [assignedSite.role, refresh]);
 
+  const scanQueueKey = queueKey.replace('watchpost.incidents.v1:', 'watchpost.checkpoint-scans.v1:');
+  const [pendingScans, setPendingScans] = useState(0);
+  const [scanWarning, setScanWarning] = useState('');
+  const sendingScans = useRef(false);
+  type PendingScan = CheckpointScanSubmission & { scanId: string; scannedAt: string; rejection?: number };
+
+  const readScans = useCallback((): PendingScan[] => {
+    const records = JSON.parse(localStorage.getItem(scanQueueKey) || '[]');
+    if (!Array.isArray(records)) throw new Error('Local checkpoint queue is invalid.');
+    return records;
+  }, [scanQueueKey]);
+
+  const flushScans = useCallback(async () => {
+    if (sendingScans.current || !navigator.onLine || auth.currentUser?.uid !== actorUid) return;
+    sendingScans.current = true;
+    let confirmed = false;
+    try {
+      for (const scan of readScans()) {
+        if (auth.currentUser?.uid !== actorUid) return;
+        if (scan.rejection) continue;
+        const response = await authedFetch(base + '/checkpoints/' + encodeURIComponent(scan.checkpointId) + '/scan', {
+          method: 'POST',
+          body: JSON.stringify({ credential: scan.credential, method: scan.method, scanId: scan.scanId, scannedAt: scan.scannedAt }),
+        });
+        const rejected = [400, 403, 404, 422].includes(response.status);
+        if (!response.ok && !rejected) throw new Error('Checkpoint scans are still queued. Upload will retry.');
+        const remaining = readScans().filter(item => item.scanId !== scan.scanId);
+        if (rejected) remaining.push({ ...scan, credential: '', rejection: response.status });
+        localStorage.setItem(scanQueueKey, JSON.stringify(remaining));
+        setPendingScans(remaining.filter(item => !item.rejection).length);
+        confirmed ||= response.ok;
+      }
+      const rejectedCount = readScans().filter(scan => scan.rejection).length;
+      setScanWarning(rejectedCount ? rejectedCount + ' checkpoint scan(s) rejected. Tell your supervisor and rescan with a current label if possible.' : '');
+      if (confirmed) {
+        setNotice('Checkpoint scan verified and recorded.');
+        await refresh().catch(() => {});
+      }
+    } catch (error) {
+      setScanWarning(error instanceof Error ? error.message : 'Checkpoint scans are still queued.');
+    } finally {
+      sendingScans.current = false;
+    }
+  }, [actorUid, authedFetch, base, readScans, refresh, scanQueueKey]);
+
+  useEffect(() => {
+    try {
+      const scans = readScans();
+      setPendingScans(scans.filter(scan => !scan.rejection).length);
+      if (scans.some(scan => scan.rejection)) setScanWarning('Checkpoint scans were rejected. Tell your supervisor.');
+    } catch {
+      setScanWarning('Local checkpoint storage is unavailable.');
+    }
+    const retry = () => void flushScans();
+    retry();
+    window.addEventListener('online', retry);
+    const timer = window.setInterval(retry, 30000);
+    return () => {
+      window.removeEventListener('online', retry);
+      window.clearInterval(timer);
+    };
+  }, [flushScans, readScans]);
+
   const handleScan = useCallback(async (submission: CheckpointScanSubmission) => {
-    const response = await authedFetch(base + '/checkpoints/' + encodeURIComponent(submission.checkpointId) + '/scan', {
-      method: 'POST',
-      body: JSON.stringify({ credential: submission.credential, method: submission.method }),
-    });
-    const data = await response.json() as { error?: string };
-    if (!response.ok) throw new Error(data.error || 'Checkpoint scan rejected.');
-    await refresh();
-    setNotice('Checkpoint scan verified and recorded.');
+    if (auth.currentUser?.uid !== actorUid) throw new Error('Sign in as the assigned guard before scanning.');
+    const records = readScans();
+    const pending = records.filter(scan => !scan.rejection);
+    if (pending.length >= 100) throw new Error('Checkpoint queue is full. Reconnect to upload pending scans.');
+    const scan = { ...submission, scanId: crypto.randomUUID(), scannedAt: new Date().toISOString() };
+    localStorage.setItem(scanQueueKey, JSON.stringify([...pending, ...records.filter(item => item.rejection).slice(-100), scan]));
+    setPendingScans(pending.length + 1);
+    setNotice('Checkpoint scan saved on this device. Awaiting server verification.');
     setScannerOpen(false);
-  }, [authedFetch, base, refresh]);
+    await flushScans();
+  }, [actorUid, flushScans, readScans, scanQueueKey]);
 
   const readQueue = useCallback((): Incident[] => {
     const raw = localStorage.getItem(queueKey);
@@ -315,6 +379,8 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       <div className="flex gap-2">{onSwitchSite && <button type="button" onClick={onSwitchSite} className="rounded-lg border px-3 py-2 text-sm">Switch site</button>}<button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button></div>
     </header>
     <div className="mx-auto max-w-3xl space-y-5">
+      {pendingScans > 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{pendingScans} checkpoint scan(s) awaiting verification. <button type="button" className="underline" onClick={() => void flushScans()}>Retry upload</button></p>}
+      {scanWarning && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{scanWarning}</p>}
       {queuedCount > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{queuedCount} incident report(s) awaiting server confirmation. Keep this device secure and do not clear browser storage.<button type="button" className="ml-2 underline" onClick={() => void flushQueue()}>Retry upload</button></div>}
 
       {assignedSite.role === 'site_supervisor' && (

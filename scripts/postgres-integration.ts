@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
 import { activityLogs, checkpoints, companies, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
+import { recordAssignedCheckpointScan } from '../src/db/operations.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from '../src/db/checkpoint-credentials.ts';
 import { issueCheckpointReader, issueGuardCard, recordReaderTap } from '../src/db/card-readers.ts';
 import { getVehiclePhoto, listGatehouseVehicleMatches, registerVehicle } from '../src/db/vehicles.ts';
@@ -103,6 +104,23 @@ try {
     .filter(record => record.type === 'CHECKPOINT');
   assert.equal(scans.length, 1);
   assert.equal(scans[0].actorUid, otherUid);
+  const [latestCheckpoint] = await db.select().from(checkpoints)
+    .where(and(eq(checkpoints.ownerUid, ownerUid), eq(checkpoints.checkpointId, checkpointId)));
+  const recordedAt = latestCheckpoint.lastVerifiedScanAt;
+  assert.ok(recordedAt);
+  const offline = { id: randomUUID(), occurredAt: new Date(recordedAt.getTime() - 60_000) };
+  await Promise.all([
+    recordAssignedCheckpointScan(ownerUid, otherUid, siteId, checkpointId, 'QR', offline),
+    recordAssignedCheckpointScan(ownerUid, otherUid, siteId, checkpointId, 'QR', offline),
+  ]);
+  const offlineReceipts = (await db.select().from(activityLogs).where(eq(activityLogs.ownerUid, ownerUid)))
+    .filter(record => record.logId.startsWith('checkpoint-scan:'));
+  assert.equal(offlineReceipts.length, 1);
+  assert.equal(offlineReceipts[0].timestamp, offline.occurredAt.toISOString());
+  const [afterReplay] = await db.select().from(checkpoints)
+    .where(and(eq(checkpoints.ownerUid, ownerUid), eq(checkpoints.checkpointId, checkpointId)));
+  assert.equal(afterReplay.lastVerifiedScanAt?.toISOString(), recordedAt.toISOString());
+
   const replacement = await issueCheckpointReader(targetSite.pk, ownerUid, siteId, checkpointId);
   assert.ok(replacement);
   assert.equal((await recordReaderTap(reader, card, randomUUID())).result, 'denied');
