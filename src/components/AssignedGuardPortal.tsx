@@ -13,6 +13,7 @@ export interface AssignedGuardSite {
   role: 'guard' | 'site_supervisor';
 }
 interface Props {
+  actorUid: string;
   assignedSite: AssignedGuardSite;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
   onSignOut?: () => void;
@@ -21,7 +22,7 @@ interface Props {
 type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[]; shifts?: ShiftAssignment[] };
 const makeId = () => 'INC-' + crypto.randomUUID();
 
-export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
+export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
   const base = '/api/ops/organisations/' + assignedSite.companyId + '/sites/' + assignedSite.sitePk;
   const [site, setSite] = useState<SiteConfig | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
@@ -38,6 +39,10 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
   const [severity, setSeverity] = useState<IncidentSeverity>(IncidentSeverity.MEDIUM);
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const queueKey = 'watchpost.incidents.v1:' + JSON.stringify([actorUid, assignedSite.companyId, assignedSite.sitePk]);
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [queueWarning, setQueueWarning] = useState('');
+  const uploading = useRef(false);
   const [notice, setNotice] = useState('');
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [resolvingId, setResolvingId] = useState<string | null>(null);
@@ -121,24 +126,59 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
     setScannerOpen(false);
   }, [authedFetch, base, refresh]);
 
+  const readQueue = useCallback((): Incident[] => {
+    const raw = localStorage.getItem(queueKey);
+    const records = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(records) || records.some(item => !item || item.siteId !== assignedSite.siteId || typeof item.id !== 'string')) throw new Error('Local incident queue is invalid.');
+    return records;
+  }, [queueKey, assignedSite.siteId]);
+
+  const flushQueue = useCallback(async () => {
+    if (uploading.current || !navigator.onLine) return;
+    uploading.current = true;
+    try {
+      for (const incident of readQueue()) {
+        const response = await authedFetch(base + '/incidents', { method: 'POST', body: JSON.stringify({ incident }) });
+        if (!response.ok) throw new Error('Queued report not accepted (HTTP ' + response.status + '). Retained on this device.');
+        const remaining = readQueue().filter(item => item.id !== incident.id);
+        localStorage.setItem(queueKey, JSON.stringify(remaining));
+        setQueuedCount(remaining.length);
+      }
+      setQueueWarning('');
+      await refresh().catch(() => {});
+    } catch (e) { setQueueWarning(e instanceof Error ? e.message : 'Queued reports retained for retry.'); }
+    finally { uploading.current = false; }
+  }, [readQueue, authedFetch, base, queueKey, refresh]);
+
+  useEffect(() => {
+    try { setQueuedCount(readQueue().length); } catch { setQueueWarning('Local incident storage unavailable.'); }
+    const retry = () => { void flushQueue(); };
+    retry();
+    window.addEventListener('online', retry);
+    const timer = window.setInterval(retry, 30000);
+    return () => { window.removeEventListener('online', retry); window.clearInterval(timer); };
+  }, [readQueue, flushQueue]);
+
   const submitIncident = async (event: FormEvent) => {
     event.preventDefault();
     if (!incidentTitle.trim() || !description.trim()) return;
     setSaving(true); setError(''); setNotice('');
-    const incident: Incident = {
-      id: makeId(), siteId: assignedSite.siteId, title: incidentTitle.trim(),
-      zone: incidentZone.trim() || 'Unspecified', x: 0, y: 0, severity,
-      status: IncidentStatus.OPEN, reportedAt: new Date().toISOString(), assignedGuardId: '',
-      assignedGuardName: 'Reporting officer', description: description.trim(),
-    };
     try {
-      const response = await authedFetch(base + '/incidents', { method: 'POST', body: JSON.stringify({ incident }) });
-      const data = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(data.error || 'Incident report was not accepted.');
+      const incident: Incident = {
+        id: makeId(), siteId: assignedSite.siteId, title: incidentTitle.trim(),
+        zone: incidentZone.trim() || 'Unspecified', x: 0, y: 0, severity,
+        status: IncidentStatus.OPEN, reportedAt: new Date().toISOString(), assignedGuardId: '',
+        assignedGuardName: 'Reporting officer', description: description.trim(),
+      };
+      const records = readQueue();
+      if (records.length >= 100) throw new Error('Local incident queue is full. Synchronise existing reports first.');
+      records.push(incident);
+      localStorage.setItem(queueKey, JSON.stringify(records));
+      setQueuedCount(records.length);
       setIncidentTitle(''); setIncidentZone(''); setSeverity(IncidentSeverity.MEDIUM); setDescription('');
-      setNotice('Incident submitted to site operations.');
-      await refresh().catch(() => setError('Incident saved, but the activity list could not be refreshed.'));
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to submit incident.'); }
+      setNotice('Incident saved on this device. Pending reports upload when connected.');
+      await flushQueue();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save incident.'); }
     finally { setSaving(false); }
   };
 
@@ -209,6 +249,8 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
       <div className="flex gap-2">{onSwitchSite && <button type="button" onClick={onSwitchSite} className="rounded-lg border px-3 py-2 text-sm">Switch site</button>}<button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button></div>
     </header>
     <div className="mx-auto max-w-3xl space-y-5">
+      {queuedCount > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{queuedCount} incident report(s) awaiting server confirmation. Keep this device secure and do not clear browser storage.<button type="button" className="ml-2 underline" onClick={() => void flushQueue()}>Retry upload</button></div>}
+      {queueWarning && <p role="status" className="rounded-xl border p-3 text-sm">{queueWarning}</p>}
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {assignedSite.role === 'site_supervisor' && <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
