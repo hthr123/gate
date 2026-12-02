@@ -509,19 +509,20 @@ function SiteLocationPickerInner({
 }
 
 export function SiteLocationPickerMap(props: SiteLocationPickerMapProps) {
+  const { isLoadingKey } = useGoogleMapsConfig();
   return (
-    <GoogleMapsApiBoundary
+    <div className="space-y-2"><GoogleMapsApiBoundary
       fallback={
         <div
           className={`flex items-center justify-center ${
             props.heightClassName ?? 'h-[250px]'
           } rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 text-center text-xs text-slate-500 dark:text-slate-400`}
         >
-          Preparing interactive Google Maps locator...
+          {isLoadingKey ? 'Preparing interactive Google Maps locator…' : 'Google Maps is not configured. Enter coordinates manually or open Google Maps using the link below.'}
         </div>
       }
     >
       <SiteLocationPickerInner {...props} />
-    </GoogleMapsApiBoundary>
+    </GoogleMapsApiBoundary><a className="text-xs text-blue-600 underline" target="_blank" rel="noopener noreferrer" href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(props.latitude !== undefined && props.longitude !== undefined ? props.latitude + ',' + props.longitude : props.addressQuery || 'Zimbabwe')}>Open location in Google Maps</a></div>
   );
 }

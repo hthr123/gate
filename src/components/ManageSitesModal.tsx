@@ -26,7 +26,7 @@ interface ManageSitesModalProps {
       longitude?: number;
       zoneOptions: string[];
     }
-  ) => void;
+  ) => void | Promise<void>;
   onCreateSite: (payload: {
     name: string;
     address: string;
@@ -61,6 +61,8 @@ export function ManageSitesModal({
   const [longitudeText, setLongitudeText] = useState('');
   const [zonesText, setZonesText] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<SiteMapsBriefing | null>(null);
@@ -72,7 +74,7 @@ export function ManageSitesModal({
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       setMode(sites.length === 0 ? 'add' : 'edit');
-      setEditingSiteId(activeSiteId);
+      setEditingSiteId(sites.some(site => site.id === activeSiteId) ? activeSiteId : sites[0]?.id ?? activeSiteId);
       setSavedNotice(null);
       setVerifyError(null);
       setVerifyResult(null);
@@ -87,7 +89,7 @@ export function ManageSitesModal({
     if (mode === 'add') {
       setName('');
       setAddress('');
-      setTimezoneLabel('PST (UTC-8)');
+      setTimezoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
       setLatitudeText('');
       setLongitudeText('');
       setZonesText('Main Entrance, Perimeter Fence, Loading Bay, Parking Lot');
@@ -152,10 +154,17 @@ export function ManageSitesModal({
     }
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !address.trim()) return;
 
+    setSaveError('');
+    setSavedNotice(null);
+    const lat = parseOptionalCoord(latitudeText), lng = parseOptionalCoord(longitudeText);
+    if ((latitudeText.trim() || longitudeText.trim()) && (lat === undefined || lng === undefined || Math.abs(lat) > 90 || Math.abs(lng) > 180)) {
+      setSaveError('Enter both valid coordinates: latitude -90 to 90 and longitude -180 to 180.');
+      return;
+    }
     const payload = {
       name: name.trim(),
       address: address.trim(),
@@ -165,14 +174,18 @@ export function ManageSitesModal({
       zoneOptions: parseZones(zonesText),
     };
 
+    setSaving(true);
+    try {
     if (mode === 'edit') {
-      onUpdateSite(editingSiteId, payload);
+      await onUpdateSite(editingSiteId, payload);
       setSavedNotice(`Updated "${payload.name}"`);
     } else {
       onCreateSite(payload);
       setSavedNotice(`Added "${payload.name}"`);
       onClose();
     }
+    } catch (error) { setSaveError(error instanceof Error ? error.message : 'Unable to save site.'); }
+    finally { setSaving(false); }
   };
 
   return (
@@ -239,7 +252,7 @@ export function ManageSitesModal({
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4"><fieldset disabled={saving} className="space-y-4">
             {mode === 'edit' && (
               <div>
                 <label
@@ -313,14 +326,9 @@ export function ManageSitesModal({
                 >
                   Timezone
                 </label>
-                <input
-                  id="site-tz-input"
-                  type="text"
-                  value={timezoneLabel}
-                  onChange={(e) => setTimezoneLabel(e.target.value)}
-                  placeholder="EAT (UTC+3)"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
-                />
+                <select id="site-tz-input" value={timezoneLabel} onChange={e => setTimezoneLabel(e.target.value)} className="w-full rounded-lg border bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm">
+                  {[...new Set(['Africa/Harare', 'Africa/Johannesburg', 'Africa/Lusaka', 'Africa/Gaborone', 'Africa/Maputo', 'Africa/Nairobi', 'UTC', timezoneLabel, ...((Intl as typeof Intl & { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone') ?? ['Europe/London', 'America/New_York', 'Asia/Dubai'])])].map(zone => <option key={zone} value={zone}>{zone === 'Africa/Harare' ? 'Zimbabwe — Harare (UTC+2)' : zone.replace(/_/g, ' ')}</option>)}
+                </select>
               </div>
             </div>
 
@@ -336,6 +344,7 @@ export function ManageSitesModal({
               </div>
 
               <SiteLocationPickerMap
+                key={mode + ':' + editingSiteId}
                 addressQuery={address}
                 latitude={parseOptionalCoord(latitudeText)}
                 longitude={parseOptionalCoord(longitudeText)}
@@ -460,6 +469,7 @@ export function ManageSitesModal({
               />
             </div>
 
+            {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
             {savedNotice && (
               <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                 {savedNotice}
@@ -484,11 +494,11 @@ export function ManageSitesModal({
                   <Plus className="h-3.5 w-3.5" />
                 )}
                 <span>
-                  {mode === 'edit' ? 'Save Location Changes' : 'Create Site'}
+                  {saving ? 'Saving…' : mode === 'edit' ? 'Save Location Changes' : 'Create Site'}
                 </span>
               </button>
             </div>
-          </form>
+          </fieldset></form>
         </div>
       </div>
     </div>

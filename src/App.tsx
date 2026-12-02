@@ -1562,7 +1562,7 @@ export default function App() {
     }
   };
 
-  const handleUpdateSite = (
+  const handleUpdateSite = async (
     siteId: SiteId,
     updates: {
       name: string;
@@ -1574,14 +1574,16 @@ export default function App() {
     }
   ) => {
     const existing = sites[siteId];
-    if (!existing) return;
+    if (!existing) throw new Error('Site no longer exists.');
     const updatedSite: SiteConfig = { ...existing, ...updates };
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/sites', {
+        method: 'PUT',
+        body: JSON.stringify({ site: updatedSite }),
+      });
+      if (!response.ok) throw new Error('Site changes could not be saved (HTTP ' + response.status + ').');
+    }
     setSites((prev) => ({ ...prev, [siteId]: updatedSite }));
-
-    void authedFetch('/api/ops/sites', {
-      method: 'PUT',
-      body: JSON.stringify({ site: updatedSite }),
-    }).catch(console.error);
   };
 
   const handleCreateSite = (payload: {
