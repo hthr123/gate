@@ -219,7 +219,8 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         siteId: c.siteId,
         x: c.x,
         y: c.y,
-        lastScannedSecAgo: c.lastScannedSecAgo,
+        lastScannedSecAgo: c.lastVerifiedScanAt ? Math.max(0, Math.floor((Date.now() - c.lastVerifiedScanAt.getTime()) / 1000)) : c.lastScannedSecAgo,
+        lastVerifiedScanAt: c.lastVerifiedScanAt?.toISOString() ?? null,
         intervalSec: c.intervalSec,
         lastGuardName: c.lastGuardName,
         status: c.status as CheckpointStatus,
@@ -395,6 +396,7 @@ export async function recordAssignedCheckpointScan(
     const [checkpoint] = await tx.update(checkpoints)
       .set({
         lastScannedSecAgo: 0,
+        lastVerifiedScanAt: new Date(),
         status: 'VERIFIED',
         lastGuardName: actorUid,
         updatedAt: new Date(),

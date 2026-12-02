@@ -169,6 +169,7 @@ export interface Checkpoint {
   x: number;
   y: number;
   lastScannedSecAgo: number;
+  lastVerifiedScanAt?: string | null;
   intervalSec: number;
   lastGuardName: string;
   status: CheckpointStatus;

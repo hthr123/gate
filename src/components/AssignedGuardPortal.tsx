@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
-import { CheckpointStatus, IncidentSeverity, IncidentStatus, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
+import { IncidentSeverity, IncidentStatus, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
   companyId: number;
@@ -164,6 +164,10 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
     finally { setAcknowledgingId(null); }
   };
 
+  const [clock, setClock] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 15000); return () => window.clearInterval(timer); }, []);
+  const overdueCheckpoints = checkpoints.filter(c => c.lastVerifiedScanAt && c.intervalSec > 0 && clock - Date.parse(c.lastVerifiedScanAt) >= c.intervalSec * 1000);
+  const unverifiedCheckpoints = checkpoints.filter(c => !c.lastVerifiedScanAt);
   const sortedPassDowns = useMemo(() => [...passDowns].sort((a,b) => String(b.loggedAt).localeCompare(String(a.loggedAt))).slice(0,12), [passDowns]);
   const sortedIncidents = useMemo(() => [...incidents].sort((a,b) => String(b.reportedAt).localeCompare(String(a.reportedAt))).slice(0,8), [incidents]);
   if (loading) return <div className="min-h-screen p-8 text-sm text-slate-500">Loading assigned Guard workspace…</div>;
@@ -177,19 +181,20 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {assignedSite.role === 'site_supervisor' && <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Shift command overview</h2><button type="button" onClick={() => { setError(''); void refresh().catch(() => setError('Refresh failed. Showing last loaded records.')); }} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>
-        <p className="mt-2 text-xs text-slate-500">Recorded site status, not live tracking. {refreshedAt && 'Last loaded: ' + new Date(refreshedAt).toLocaleString()}</p>
+        <p className="mt-2 text-xs text-slate-500">Based on last loaded verified scan times; refresh to retrieve newer scans. Not live tracking. {refreshedAt && 'Last loaded: ' + new Date(refreshedAt).toLocaleString()}</p>
         <div className="my-4 grid grid-cols-2 gap-3">
           {[
             ['Active shift assignments', shifts.filter(s => s.status === 'ACTIVE').length],
-            ['Recorded overdue checkpoints', checkpoints.filter(c => c.status === CheckpointStatus.OVERDUE).length],
+            ['Overdue verified checkpoints', overdueCheckpoints.length],
             ['Unresolved incidents', incidents.filter(i => i.status !== IncidentStatus.RESOLVED).length],
             ['Pending handovers', passDowns.filter(p => !p.acknowledged).length],
+            ['No verified scan recorded', unverifiedCheckpoints.length],
           ].map(([label, count]) => <div key={label} className="rounded-xl border p-3"><p className="text-2xl font-bold">{count}</p><p className="text-xs text-slate-500">{label}</p></div>)}
         </div>
         <h3 className="mb-2 text-sm font-semibold">Active shift assignments</h3>
         {shifts.filter(s => s.status === 'ACTIVE').length ? <ul className="divide-y">{shifts.filter(s => s.status === 'ACTIVE').map(s => <li key={s.id} className="py-2 text-sm"><strong>{s.guardName}</strong> · {s.callsign}<p className="text-xs text-slate-500">{s.post} · {s.window}</p></li>)}</ul> : <p className="text-sm text-slate-500">No active assignments returned.</p>}
-        <h3 className="mb-2 mt-4 text-sm font-semibold">Recorded overdue checkpoints</h3>
-        {checkpoints.filter(c => c.status === CheckpointStatus.OVERDUE).length ? <ul className="divide-y">{checkpoints.filter(c => c.status === CheckpointStatus.OVERDUE).map(c => <li key={c.id} className="py-2 text-sm"><strong>{c.label}</strong> · {c.zone}<p className="text-xs text-slate-500">Last recorded officer: {c.lastGuardName || 'Unknown'}</p></li>)}</ul> : <p className="text-sm text-slate-500">No overdue checkpoints returned.</p>}
+        <h3 className="mb-2 mt-4 text-sm font-semibold">Overdue verified checkpoints</h3>
+        {overdueCheckpoints.length ? <ul className="divide-y">{overdueCheckpoints.map(c => <li key={c.id} className="py-2 text-sm"><strong>{c.label}</strong> · {c.zone}<p className="text-xs text-slate-500">Last recorded officer: {c.lastGuardName || 'Unknown'}</p></li>)}</ul> : <p className="text-sm text-slate-500">No overdue checkpoints returned.</p>}
       </section>}
       <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-4 flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-blue-600"/><h2 className="font-semibold">Patrol checkpoint</h2></div>

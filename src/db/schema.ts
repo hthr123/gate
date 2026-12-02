@@ -256,6 +256,7 @@ export const checkpoints = pgTable(
     x: integer('x').notNull(),
     y: integer('y').notNull(),
     lastScannedSecAgo: integer('last_scanned_sec_ago').notNull(),
+    lastVerifiedScanAt: timestamp('last_verified_scan_at', { withTimezone: true }),
     intervalSec: integer('interval_sec').notNull(),
     lastGuardName: text('last_guard_name').notNull(),
     status: text('status').notNull(),
