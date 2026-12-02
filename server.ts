@@ -18,6 +18,7 @@ import {
   revokeCompanyMembership,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
+import { createPool } from './src/db/index.ts';
 import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from './src/db/shift-attendance.ts';
 import { listActivePatrolVisits } from './src/db/patrol-progress.ts';
 import { recordOverduePatrolCheckpoints } from './src/db/patrol-deadlines.ts';
@@ -119,6 +120,23 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+
+  app.get('/api/ready', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (process.env.VITE_DEMO_MODE === 'true') {
+      res.json({ ok: true });
+      return;
+    }
+    try {
+      await createPool().query(`
+        SELECT sh.clocked_in_at, l.verified_checkpoint_id
+        FROM shifts sh CROSS JOIN activity_logs l LIMIT 0
+      `);
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
 
   // Company onboarding and tenant discovery. Identity is always taken from the verified token.
   app.get('/api/organisations', requireAuth, async (req: AuthRequest, res) => {
