@@ -101,7 +101,8 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'watchpost_console_v1';
-const DEMO_MODE = isDemoPreviewEnabled(
+const SUPERVISOR_ONLY = typeof window !== 'undefined' && window.location.pathname === '/supervisor';
+const DEMO_MODE = !SUPERVISOR_ONLY && isDemoPreviewEnabled(
   import.meta.env.VITE_DEMO_MODE,
   typeof window === 'undefined' ? undefined : window.location.hostname
 );
@@ -359,7 +360,7 @@ export default function App() {
         const assignedData = await assignedResponse.json() as { sites?: AssignedGatehouseSite[] };
         if (!Array.isArray(assignedData.sites)) throw new Error('Invalid site access response');
         if (cancelled || auth.currentUser?.uid !== user.uid) return;
-        const options = assignedData.sites;
+        const options = SUPERVISOR_ONLY ? assignedData.sites.filter(site => site.role === 'site_supervisor') : assignedData.sites;
         setAssignedSiteOptions(options);
         if (options.length > 0) {
           if (options.length === 1) {
@@ -370,6 +371,8 @@ export default function App() {
           setAccessVerified(true);
           return;
         }
+
+        if (SUPERVISOR_ONLY) { setAccessVerified(true); return; }
 
         await ensureUserDocuments(user, {
           activeSiteId: initial.activeSiteId,
@@ -782,6 +785,10 @@ export default function App() {
 
   if (authUser && !accessVerified) {
     return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-xl font-bold">Unable to verify workspace access</h1><p>Your dashboard is locked until your access can be verified.</p><button type="button" onClick={() => window.location.reload()}>Retry</button><button type="button" onClick={() => void signOut(auth)}>Sign out</button></main>;
+  }
+
+  if (SUPERVISOR_ONLY && authUser && assignedSiteOptions.length === 0) {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-xl font-bold">Supervisor access required</h1><p>Sign in with an account assigned as a site supervisor.</p><button type="button" onClick={() => void signOut(auth)}>Sign out</button></main>;
   }
 
   // Derived slices for active site
