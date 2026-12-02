@@ -101,7 +101,7 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'watchpost_console_v1';
-const SUPERVISOR_ONLY = typeof window !== 'undefined' && window.location.pathname === '/supervisor';
+const SUPERVISOR_ONLY = typeof window !== 'undefined' && (/^\/supervisor(?:\/|$)/i.test(window.location.pathname));
 const DEMO_MODE = !SUPERVISOR_ONLY && isDemoPreviewEnabled(
   import.meta.env.VITE_DEMO_MODE,
   typeof window === 'undefined' ? undefined : window.location.hostname
@@ -1896,11 +1896,16 @@ export default function App() {
     return <main className="min-h-screen bg-slate-50 p-5 dark:bg-slate-950"><section className="mx-auto max-w-xl rounded-2xl border bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Watchpost · Assigned access</p><h1 className="mt-2 text-2xl font-bold">Choose your site</h1><p className="mt-2 text-sm text-slate-500">Select the site you are working at. Your access remains limited to the selected assignment.</p><div className="mt-5 space-y-3">{assignedSiteOptions.map((site) => <button key={site.sitePk} type="button" onClick={() => chooseAssignedSite(site)} className="flex w-full items-center justify-between rounded-xl border p-4 text-left hover:border-blue-500 hover:bg-blue-50 dark:border-slate-700 dark:hover:bg-slate-800"><span><strong className="block">{site.name}</strong><span className="text-sm text-slate-500">{site.address}</span></span><span className="ml-3 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-slate-800">{site.role.replaceAll('_', ' ')}</span></button>)}</div><button type="button" onClick={handleSignOut} className="mt-5 text-sm text-slate-500 underline">Sign out</button></section></main>;
   }
 
-  if (assignedGatehouseSite && authUser) {
+  if (!SUPERVISOR_ONLY && assignedGatehouseSite && authUser) {
     return <AssignedGatehousePortal key={JSON.stringify([authUser?.uid, assignedGatehouseSite.companyId, assignedGatehouseSite.sitePk])} assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
   }
-  if (assignedGuardSite && authUser) {
+  if (assignedGuardSite && authUser && (!SUPERVISOR_ONLY || assignedGuardSite.role === 'site_supervisor')) {
     return <AssignedGuardPortal key={JSON.stringify([authUser?.uid, assignedGuardSite.companyId, assignedGuardSite.sitePk])} actorUid={authUser?.uid ?? ''} assignedSite={assignedGuardSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
+  }
+
+  // Never render the management console from a supervisor entry point.
+  if (SUPERVISOR_ONLY) {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-xl font-bold">Supervisor workspace unavailable</h1><p>Only verified supervisor assignments can open this portal.</p><button type="button" onClick={() => window.location.reload()}>Retry</button><button type="button" onClick={() => void signOut(auth)}>Sign out</button></main>;
   }
 
   return (
