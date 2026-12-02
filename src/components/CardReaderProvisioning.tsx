@@ -25,6 +25,7 @@ function ProvisioningForm({ base, checkpoints, authedFetch }: Props) {
   const [checkpointId, setCheckpointId] = useState('');
   const [secret, setSecret] = useState<Secret | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState('');
 
   useEffect(() => {
@@ -40,7 +41,8 @@ function ProvisioningForm({ base, checkpoints, authedFetch }: Props) {
   }, [authedFetch, base]);
 
   async function issue(kind: Secret['kind']) {
-    if (busy) return;
+    if (busy || !confirmed) return;
+    setConfirmed(false);
     setBusy(true);
     setMessage('');
     setSecret(null);
@@ -85,20 +87,21 @@ function ProvisioningForm({ base, checkpoints, authedFetch }: Props) {
   }
 
   return <div className="mt-3 space-y-3 text-sm">
-    <p>Issuing a key replaces the existing key for that guard or checkpoint.</p>
+    <p>Issuing a key replaces the existing key for that guard or checkpoint. The previous credential will stop working.</p>
+    <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} /><span>I confirm that I am ready to replace the selected credential and configure the physical device.</span></label>
     <div className="flex flex-wrap gap-2">
-      <select aria-label="Guard" className="rounded-lg border bg-transparent p-2" value={guardUid} onChange={event => setGuardUid(event.target.value)}>
+      <select aria-label="Guard" className="rounded-lg border bg-transparent p-2" value={guardUid} disabled={busy} onChange={event => { setGuardUid(event.target.value); setConfirmed(false); }}>
         <option value="">Select guard</option>
         {guards.map(guard => <option key={guard.uid} value={guard.uid}>{guard.name || guard.uid}</option>)}
       </select>
-      <button type="button" disabled={busy || !guardUid} className="rounded-lg border p-2 disabled:opacity-50" onClick={() => void issue('card')}>Issue guard card</button>
+      <button type="button" disabled={busy || !guardUid || !confirmed} className="rounded-lg border p-2 disabled:opacity-50" onClick={() => void issue('card')}>Issue guard card</button>
     </div>
     <div className="flex flex-wrap gap-2">
-      <select aria-label="Checkpoint" className="rounded-lg border bg-transparent p-2" value={checkpointId} onChange={event => setCheckpointId(event.target.value)}>
+      <select aria-label="Checkpoint" className="rounded-lg border bg-transparent p-2" value={checkpointId} disabled={busy} onChange={event => { setCheckpointId(event.target.value); setConfirmed(false); }}>
         <option value="">Select checkpoint</option>
         {checkpoints.map(checkpoint => <option key={checkpoint.id} value={checkpoint.id}>{checkpoint.label}</option>)}
       </select>
-      <button type="button" disabled={busy || !checkpointId} className="rounded-lg border p-2 disabled:opacity-50" onClick={() => void issue('reader')}>Issue reader key</button>
+      <button type="button" disabled={busy || !checkpointId || !confirmed} className="rounded-lg border p-2 disabled:opacity-50" onClick={() => void issue('reader')}>Issue reader key</button>
     </div>
     {secret && <div className="space-y-2 rounded-lg border p-3">
       <p>{secret.kind === 'card' ? 'Card key. Write this as the NFC text record.' : 'Reader key. Copy it into the reader configuration.'} This key is shown once.</p>
