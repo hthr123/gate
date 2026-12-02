@@ -48,6 +48,8 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
   const [saving, setSaving] = useState(false);
   const queueKey = 'watchpost.incidents.v1:' + JSON.stringify([actorUid, assignedSite.companyId, assignedSite.sitePk]);
   const [queuedCount, setQueuedCount] = useState(0);
+  const [rejectedReports, setRejectedReports] = useState<Incident[]>([]);
+  const rejectionKey = queueKey + ':rejected';
   const [queueWarning, setQueueWarning] = useState('');
   const uploading = useRef(false);
   const [notice, setNotice] = useState('');
@@ -143,16 +145,25 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     return records;
   }, [queueKey, assignedSite.siteId]);
 
+  const readRejected = useCallback((): string[] => {
+    const value = JSON.parse(localStorage.getItem(rejectionKey) || '[]');
+    if (!Array.isArray(value) || value.some(id => typeof id !== 'string')) throw new Error('Local rejection index is invalid.');
+    return value;
+  }, [rejectionKey]);
+
   const flushQueue = useCallback(async () => {
     if (uploading.current || !navigator.onLine || auth.currentUser?.uid !== actorUid) return;
     uploading.current = true;
     try {
-      let rejectedCount = 0;
+      const rejected = new Set(readRejected());
       for (const incident of readQueue()) {
         if (auth.currentUser?.uid !== actorUid) return;
+        if (rejected.has(incident.id)) continue;
         const response = await authedFetch(base + '/incidents', { method: 'POST', body: JSON.stringify({ incident }) });
         if ([400, 409, 413, 422].includes(response.status)) {
-          rejectedCount++;
+          rejected.add(incident.id);
+          localStorage.setItem(rejectionKey, JSON.stringify([...rejected]));
+          setRejectedReports(readQueue().filter(item => rejected.has(item.id)));
           continue;
         }
         if (!response.ok) throw new Error('Queued report not accepted (HTTP ' + response.status + '). Retained on this device.');
@@ -160,20 +171,30 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
         localStorage.setItem(queueKey, JSON.stringify(remaining));
         setQueuedCount(remaining.length);
       }
-      setQueueWarning(rejectedCount ? rejectedCount + ' report(s) rejected by the server and retained on this device. Contact a supervisor.' : '');
+      setRejectedReports(readQueue().filter(item => rejected.has(item.id)));
+      setQueueWarning(rejected.size ? 'Rejected reports are retained locally. Review them before retrying.' : '');
       await refresh().catch(() => {});
     } catch (e) { setQueueWarning(e instanceof Error ? e.message : 'Queued reports retained for retry.'); }
     finally { uploading.current = false; }
-  }, [actorUid, readQueue, authedFetch, base, queueKey, refresh]);
+  }, [actorUid, readQueue, readRejected, rejectionKey, authedFetch, base, queueKey, refresh]);
 
   useEffect(() => {
-    try { setQueuedCount(readQueue().length); } catch { setQueueWarning('Local incident storage unavailable.'); }
+    try { const records = readQueue(); setQueuedCount(records.length); setRejectedReports(records.filter(item => readRejected().includes(item.id))); } catch { setQueueWarning('Local incident storage unavailable.'); }
     const retry = () => { void flushQueue(); };
     retry();
     window.addEventListener('online', retry);
     const timer = window.setInterval(retry, 30000);
     return () => { window.removeEventListener('online', retry); window.clearInterval(timer); };
-  }, [readQueue, flushQueue]);
+  }, [readQueue, readRejected, flushQueue]);
+
+  const retryRejected = async (id: string) => {
+    if (uploading.current || auth.currentUser?.uid !== actorUid) return;
+    try {
+      localStorage.setItem(rejectionKey, JSON.stringify(readRejected().filter(value => value !== id)));
+      setRejectedReports(current => current.filter(item => item.id !== id));
+      await flushQueue();
+    } catch { setQueueWarning('Unable to update the local rejection index.'); }
+  };
 
   const submitIncident = async (event: FormEvent) => {
     event.preventDefault();
@@ -331,6 +352,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       {assignedSite.role === 'site_supervisor' && site && (
         <CardReaderProvisioning base={base} checkpoints={checkpoints} authedFetch={authedFetch} />
       )}
+      {rejectedReports.length > 0 && <section className="rounded-xl border p-4 space-y-2"><h2 className="font-semibold">Reports requiring attention</h2><p className="text-sm">These reports are retained on this device. Automatic retries are paused. Contact a supervisor before retrying.</p>{rejectedReports.map(report => <details key={report.id} className="rounded-lg border p-2"><summary>{report.title}</summary><p className="whitespace-pre-wrap break-words text-sm">{report.description}</p><p className="text-xs">{report.id}</p><button type="button" className="underline text-sm" onClick={() => void retryRejected(report.id)}>Retry this report</button></details>)}</section>}
       {queueWarning && <p role="status" className="rounded-xl border p-3 text-sm">{queueWarning}</p>}
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
