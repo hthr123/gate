@@ -680,12 +680,17 @@ async function startServer() {
         res.status(403).json({ error: 'You are not authorised to report incidents at this site.' });
         return;
       }
-      if ((error as { code?: string })?.code === '23505') {
+      if ((error as { code?: string })?.code === '23505' ||
+          message === 'Incident identifier conflicts with an existing report.') {
         res.status(409).json({ error: 'An incident with that identifier already exists.' });
         return;
       }
+      if (message === 'Invalid incident details.') {
+        res.status(400).json({ error: message });
+        return;
+      }
       console.error('POST assigned incident error:', error);
-      res.status(400).json({ error: 'Unable to create incident.' });
+      res.status(503).json({ error: 'Incident storage is temporarily unavailable. Retry later.' });
     }
   });
 
