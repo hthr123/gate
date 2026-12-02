@@ -99,6 +99,13 @@
       "when": 1796083213000,
       "tag": "0014_verified_checkpoint_scan_time",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796083214000,
+      "tag": "0015_private_vehicle_photographs",
+      "breakpoints": true
     }
   ]
 }

@@ -45,9 +45,36 @@ export async function listGatehouseVehicleMatches(ownerUid: string, siteId: stri
   }));
 }
 
+const maxPhotoBytes = 1024 * 1024;
+
+function decodeVehiclePhoto(value: unknown): Buffer | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || value.length > Math.ceil(maxPhotoBytes / 3) * 4 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    throw new Error('Vehicle photo must be a JPEG of at most 1 MB.');
+  }
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.length < 4 || bytes.length > maxPhotoBytes || bytes.toString('base64') !== value ||
+      bytes[0] !== 0xff || bytes[1] !== 0xd8 ||
+      bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) {
+    throw new Error('Vehicle photo must be a JPEG of at most 1 MB.');
+  }
+  return bytes;
+}
+
+export async function getVehiclePhoto(ownerUid: string, siteId: string, vehicleId: number) {
+  if (!Number.isSafeInteger(vehicleId) || vehicleId <= 0) return null;
+  const result = await db.execute<{ image: Buffer }>(sql`
+    SELECT p.image FROM vehicle_photographs p
+    JOIN registered_vehicles v ON v.id = p.vehicle_id
+    WHERE v.id = ${vehicleId} AND v.owner_uid = ${ownerUid} AND v.site_id = ${siteId}
+  `);
+  return result.rows[0]?.image ?? null;
+}
+
 export async function registerVehicle(ownerUid: string, actorUid: string, siteId: string, input: {
   plateNumber: string; make: string; model: string; colour: string; registeredOwner: string;
-  organisation?: string; authorisedDrivers?: string[]; photographUrl?: string;
+  organisation?: string; authorisedDrivers?: string[]; photographUrl?: string; photographJpeg?: unknown;
   validFrom?: string | null; validUntil?: string | null; notes?: string;
 }) {
   await assertOwnedSite(ownerUid, siteId);
@@ -67,16 +94,22 @@ export async function registerVehicle(ownerUid: string, actorUid: string, siteId
   if ((validFrom && Number.isNaN(validFrom.getTime())) || (validUntil && Number.isNaN(validUntil.getTime())) ||
       (validFrom && validUntil && validUntil <= validFrom)) throw new Error('Invalid vehicle validity period.');
 
-  const [vehicle] = await db.insert(registeredVehicles).values({
-    ownerUid, siteId, plateNumber, plateNormalized, make: input.make.trim(), model: input.model.trim(),
-    colour: input.colour.trim(), registeredOwner: input.registeredOwner.trim(),
-    organisation: input.organisation?.trim() || null,
-    authorisedDrivers: (input.authorisedDrivers ?? []).map((v) => v.trim()),
-    photographUrl: input.photographUrl || null, status: 'active',
-    validFrom, validUntil, notes: input.notes?.trim() || null,
-    createdByUid: actorUid, updatedByUid: actorUid,
-  }).returning();
-  return vehicle;
+  const image = decodeVehiclePhoto(input.photographJpeg);
+  return db.transaction(async tx => {
+    const [vehicle] = await tx.insert(registeredVehicles).values({
+      ownerUid, siteId, plateNumber, plateNormalized, make: input.make.trim(), model: input.model.trim(),
+      colour: input.colour.trim(), registeredOwner: input.registeredOwner.trim(),
+      organisation: input.organisation?.trim() || null,
+      authorisedDrivers: (input.authorisedDrivers ?? []).map((v) => v.trim()),
+      photographUrl: input.photographUrl || null, status: 'active',
+      validFrom, validUntil, notes: input.notes?.trim() || null,
+      createdByUid: actorUid, updatedByUid: actorUid,
+    }).returning();
+    if (image) {
+      await tx.execute(sql`INSERT INTO vehicle_photographs (vehicle_id, image) VALUES (${vehicle.id}, ${image})`);
+    }
+    return vehicle;
+  });
 }
 
 export async function setRegisteredVehicleStatus(ownerUid: string, actorUid: string, siteId: string, vehicleId: number, status: 'active' | 'suspended' | 'expired') {

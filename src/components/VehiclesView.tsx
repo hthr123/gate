@@ -21,6 +21,25 @@ interface Props {
 const fieldClass = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50';
 const secondaryClass = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800';
+async function encodeVehiclePhoto(file: File): Promise<string> {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Choose an image smaller than 20 MB.');
+  const image = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('This browser could not prepare the photo.');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const encoded = canvas.toDataURL('image/jpeg', 0.8);
+    if (!encoded.startsWith('data:image/jpeg;base64,')) throw new Error('Could not encode the photo as JPEG.');
+    return encoded.slice('data:image/jpeg;base64,'.length);
+  } finally {
+    image.close();
+  }
+}
+
 export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const [vehicles, setVehicles] = useState<RegisteredVehicle[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
@@ -39,7 +58,10 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const [organisation, setOrganisation] = useState('');
   const [drivers, setDrivers] = useState('');
   const [validUntil, setValidUntil] = useState('');
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [viewPhotoId, setViewPhotoId] = useState<number | null>(null);
+  const [viewPhoto, setViewPhoto] = useState<{ siteId: string; vehicleId: number; url: string } | null>(null);
+  const [photoMessage, setPhotoMessage] = useState('');
   const [movementPlate, setMovementPlate] = useState('');
   const [driverName, setDriverName] = useState('');
   const [driverVerified, setDriverVerified] = useState(false);
@@ -76,6 +98,36 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    setViewPhotoId(null);
+    setPhoto(null);
+  }, [site.id]);
+
+  useEffect(() => {
+    setViewPhoto(null);
+    setPhotoMessage('');
+    if (viewPhotoId === null || demoMode) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    setPhotoMessage('Loading photo…');
+    const path = '/api/ops/vehicles/' + encodeURIComponent(site.id) + '/' + viewPhotoId + '/photo';
+    void authedFetch(path, { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error(response.status === 404 ? 'No private photo is stored for this vehicle.' : 'Unable to load the vehicle photo.');
+      const image = await response.blob();
+      if (controller.signal.aborted) return;
+      if (image.type !== 'image/jpeg') throw new Error('Unexpected vehicle photo format.');
+      objectUrl = URL.createObjectURL(image);
+      setViewPhoto({ siteId: site.id, vehicleId: viewPhotoId, url: objectUrl });
+      setPhotoMessage('');
+    }).catch(error => {
+      if (!controller.signal.aborted) setPhotoMessage(error instanceof Error ? error.message : 'Unable to load the vehicle photo.');
+    });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [authedFetch, demoMode, site.id, viewPhotoId]);
+
   const activeCount = vehicles.filter(v => v.status === 'active').length;
   const suspendedCount = vehicles.filter(v => v.status === 'suspended').length;
   const onSiteCount = useMemo(() => {
@@ -87,17 +139,22 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
   const register = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
-      await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id), {
+      const photographJpeg = photo ? await encodeVehiclePhoto(photo) : undefined;
+      const response = await authedFetch('/api/ops/vehicles/' + encodeURIComponent(site.id), {
         method: 'POST', body: JSON.stringify({ vehicle: {
           plateNumber: plate, make, model, colour, registeredOwner: owner,
           organisation: organisation || undefined,
           authorisedDrivers: drivers.split(',').map(v => v.trim()).filter(Boolean),
           validUntil: validUntil ? new Date(validUntil + 'T23:59:59').toISOString() : null,
-          photographUrl: photoUrl || undefined,
+          photographJpeg,
         } }),
       });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || 'Vehicle registration failed.');
+      }
       setPlate(''); setMake(''); setModel(''); setColour(''); setOwner(''); setOrganisation('');
-      setDrivers(''); setValidUntil(''); setPhotoUrl(''); setShowRegistration(false);
+      setDrivers(''); setValidUntil(''); setPhoto(null); setShowRegistration(false);
       setNotice('Vehicle registered for this site.'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Vehicle registration failed.'); }
     finally { setSaving(false); }
@@ -189,7 +246,11 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
         <label className="text-xs text-slate-500">Company / department<input value={organisation} onChange={e=>setOrganisation(e.target.value)} className={fieldClass} placeholder="Company name"/></label>
         <label className="text-xs text-slate-500 sm:col-span-2">Authorised drivers (comma-separated)<input value={drivers} onChange={e=>setDrivers(e.target.value)} className={fieldClass} placeholder="Driver names"/></label>
         <label className="text-xs text-slate-500">Valid until<input type="date" value={validUntil} onChange={e=>setValidUntil(e.target.value)} className={fieldClass}/></label>
-        <label className="text-xs text-slate-500 sm:col-span-2 lg:col-span-3">Vehicle photograph HTTPS URL (optional)<input type="url" value={photoUrl} onChange={e=>setPhotoUrl(e.target.value)} className={fieldClass} placeholder="https://..."/><span className="mt-1 block text-[11px]">Direct camera upload will be added with secure storage; do not use a public link for sensitive images.</span></label>
+        <label className="text-xs text-slate-500 sm:col-span-2 lg:col-span-3">
+          Vehicle photo (optional)
+          <input type="file" accept="image/*" capture="environment" className={fieldClass}
+            onChange={event => setPhoto(event.target.files?.[0] ?? null)} />
+        </label>
       </div>
       <div className="flex flex-wrap gap-2"><button disabled={saving || demoMode} className={buttonClass}>Save vehicle</button><button type="button" className={secondaryClass} onClick={()=>setShowRegistration(false)}>Cancel</button></div>
     </form>}
@@ -198,7 +259,15 @@ export function VehiclesView({ site, authedFetch, demoMode = false }: Props) {
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 p-3"><h3 className="font-semibold text-sm">Authorised vehicle register</h3><div className="relative w-52 max-w-[55%]"><Search className="absolute left-2.5 top-2.5 text-slate-400" size={14}/><input value={search} onChange={e=>setSearch(e.target.value)} className={fieldClass+' pl-8 py-1.5 text-xs'} placeholder="Search plate or owner"/></div></div>
         {loading ? <p className="p-6 text-sm text-slate-500">Loading vehicle records…</p> : vehicles.length === 0 ? <div className="p-8 text-center text-sm text-slate-500"><CarFront className="mx-auto mb-2" size={28}/>{search ? 'No matching vehicles.' : 'No vehicles registered at this site yet.'}</div> : <div className="divide-y divide-slate-100 dark:divide-slate-800">{vehicles.map(v=><div key={v.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0"><div className="flex items-center gap-2"><span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{v.plateNumber}</span><span className={'rounded-full px-2 py-0.5 text-[10px] font-semibold '+(v.status==='active'?'bg-emerald-100 text-emerald-700':v.status==='suspended'?'bg-rose-100 text-rose-700':'bg-amber-100 text-amber-700')}>{v.status}</span></div><p className="text-sm text-slate-700 dark:text-slate-300">{v.colour} {v.make} {v.model} · {v.registeredOwner}</p><p className="text-xs text-slate-500">{v.organisation || 'No organisation'} · Drivers: {v.authorisedDrivers?.join(', ') || 'Not specified'}</p></div>
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{v.plateNumber}</span><span className={'rounded-full px-2 py-0.5 text-[10px] font-semibold '+(v.status==='active'?'bg-emerald-100 text-emerald-700':v.status==='suspended'?'bg-rose-100 text-rose-700':'bg-amber-100 text-amber-700')}>{v.status}</span></div><p className="text-sm text-slate-700 dark:text-slate-300">{v.colour} {v.make} {v.model} · {v.registeredOwner}</p><p className="text-xs text-slate-500">{v.organisation || 'No organisation'} · Drivers: {v.authorisedDrivers?.join(', ') || 'Not specified'}</p>
+            {!demoMode && <button type="button" className="text-xs underline"
+              onClick={() => setViewPhotoId(current => current === v.id ? null : v.id)}>
+              {viewPhotoId === v.id ? 'Hide photo' : 'View photo'}
+            </button>}
+            {viewPhotoId === v.id && photoMessage && <p role="status" className="text-sm">{photoMessage}</p>}
+            {viewPhotoId === v.id && viewPhoto?.siteId === site.id && viewPhoto.vehicleId === v.id &&
+              <img src={viewPhoto.url} alt={'Vehicle ' + v.plateNumber} className="mt-2 max-h-64 rounded-lg" />}
+          </div>
           <div className="flex shrink-0 gap-2">{v.status==='active'?<button disabled={demoMode} className={secondaryClass+' text-xs'} onClick={()=>void changeStatus(v,'suspended')}><Ban size={13}/> Suspend</button>:<button disabled={demoMode} className={secondaryClass+' text-xs'} onClick={()=>void changeStatus(v,'active')}><ShieldCheck size={13}/> Activate</button>}</div>
         </div>)}</div>}
       </section>

@@ -29,7 +29,7 @@ import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
-import { listRegisteredVehicles, listGatehouseVehicleMatches, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
+import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
@@ -921,6 +921,32 @@ async function startServer() {
     }
   });
 
+
+  app.get('/api/ops/vehicles/:siteId/:vehicleId/photo', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const image = await getVehiclePhoto(req.user!.uid, String(req.params.siteId), Number(req.params.vehicleId));
+      if (!image) { res.status(404).json({ error: 'Vehicle photo not found.' }); return; }
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.type('image/jpeg').send(image);
+    } catch (error) {
+      console.error('Vehicle photo read failed:', error);
+      res.status(503).json({ error: 'Vehicle photo is temporarily unavailable.' });
+    }
+  });
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicles/:vehicleId/photo', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const site = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage'
+      );
+      const image = await getVehiclePhoto(site.ownerUid, site.siteId, Number(req.params.vehicleId));
+      if (!image) { res.status(404).json({ error: 'Vehicle photo not found.' }); return; }
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.type('image/jpeg').send(image);
+    } catch {
+      res.status(404).json({ error: 'Vehicle photo not found.' });
+    }
+  });
 
   // Owner-workspace vehicle management. Site ownership is checked inside each service.
   app.get('/api/ops/vehicles/:siteId', requireAuth, async (req: AuthRequest, res) => {

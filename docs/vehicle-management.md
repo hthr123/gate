@@ -46,7 +46,9 @@ All assigned-site routes require Firebase authentication and resolve the caller'
 ## Deliberate limitations
 
 - Visitor check-in now stores the receptionist name and confirmation timestamp. A separate receptionist login and digital approval inbox are not yet implemented.
-- Photograph storage is represented by an optional HTTPS URL; secure object-storage upload and direct camera capture are not yet implemented.
+- The owner console supports camera capture or image selection when registering a vehicle. The browser resizes and re-encodes the image as JPEG. PostgreSQL stores up to 1 MiB in the registration transaction.
+- Photo reads require a current Firebase token and exact site ownership or supervisor vehicle-management permission. Gatehouse lookup excludes image data. Photo responses are private and non-cacheable.
+- Validate additive migration `0015_private_vehicle_photographs` and cross-site photo access on an isolated pilot database before rollout. Existing HTTPS URL records are retained.
 - Temporary approval is currently recorded by an authenticated owner or site supervisor after a telephone confirmation. The receptionist's name, approving user, method, expiry and one-entry limit are retained. A separate receptionist login and digital approval inbox are not yet implemented.
 - The public demo preview is read-only for vehicle operations because no operational database is connected.
 - Plate OCR, automatic number-plate recognition and offline movement synchronisation are not yet implemented.
