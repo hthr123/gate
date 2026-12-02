@@ -160,6 +160,7 @@ export default function App() {
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [accessVerified, setAccessVerified] = useState(false);
   const [assignedGatehouseSite, setAssignedGatehouseSite] = useState<AssignedGatehouseSite | null>(null);
   const [assignedGuardSite, setAssignedGuardSite] = useState<AssignedGuardSite | null>(null);
   const [assignedSiteOptions, setAssignedSiteOptions] = useState<AssignedGatehouseSite[]>([]);
@@ -313,6 +314,10 @@ export default function App() {
       unsubBriefings = undefined;
 
       setAuthReady(false);
+      setAccessVerified(false);
+      setAssignedGatehouseSite(null);
+      setAssignedGuardSite(null);
+      setAssignedSiteOptions([]);
 
       if (!user) {
         idTokenRef.current = null;
@@ -349,6 +354,23 @@ export default function App() {
       try {
         idTokenRef.current = await user.getIdToken();
 
+        const assignedResponse = await authedFetch('/api/ops/assigned-sites');
+        if (!assignedResponse.ok) throw new Error('Unable to verify site access');
+        const assignedData = await assignedResponse.json() as { sites?: AssignedGatehouseSite[] };
+        if (!Array.isArray(assignedData.sites)) throw new Error('Invalid site access response');
+        if (cancelled || auth.currentUser?.uid !== user.uid) return;
+        const options = assignedData.sites;
+        setAssignedSiteOptions(options);
+        if (options.length > 0) {
+          if (options.length === 1) {
+            const only = options[0];
+            if (only.role === 'gatehouse_operator') setAssignedGatehouseSite(only);
+            else setAssignedGuardSite(only as AssignedGuardSite);
+          }
+          setAccessVerified(true);
+          return;
+        }
+
         await ensureUserDocuments(user, {
           activeSiteId: initial.activeSiteId,
           isDark: initial.isDark,
@@ -378,18 +400,11 @@ export default function App() {
           };
         };
 
-        if (cancelled) return;
+        if (!res.ok) throw new Error('Unable to verify workspace access');
+        if (cancelled || auth.currentUser?.uid !== user.uid) return;
+        setAccessVerified(true);
 
         if (data.empty) {
-          const assignedResponse = await authedFetch('/api/ops/assigned-sites');
-          const assignedData = await assignedResponse.json() as { sites?: Array<AssignedGatehouseSite> };
-          const options = assignedData.sites ?? [];
-          setAssignedSiteOptions(options);
-          if (options.length === 1) {
-            const only = options[0];
-            if (only.role === 'gatehouse_operator') setAssignedGatehouseSite(only);
-            else setAssignedGuardSite(only as AssignedGuardSite);
-          }
           // A newly authenticated account must start with an empty real workspace.
           // Demo seed data remains a local prototype experience and is never uploaded
           // automatically into a user's operational database.
@@ -763,6 +778,10 @@ export default function App() {
 
   if (!authUser && !DEMO_MODE) {
     return <AuthGate />;
+  }
+
+  if (authUser && !accessVerified) {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-xl font-bold">Unable to verify workspace access</h1><p>Your dashboard is locked until your access can be verified.</p><button type="button" onClick={() => window.location.reload()}>Retry</button><button type="button" onClick={() => void signOut(auth)}>Sign out</button></main>;
   }
 
   // Derived slices for active site
