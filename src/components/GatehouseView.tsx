@@ -10,8 +10,8 @@ interface GateVehicle {
 interface Props {
   site: SiteConfig;
   visitors: VisitorRecord[];
-  onAddVisitor: (visitor: Omit<VisitorRecord, 'id' | 'checkedInAt' | 'status'>) => void;
-  onCheckOutVisitor: (visitorId: string) => void;
+  onAddVisitor: (visitor: Omit<VisitorRecord, 'id' | 'checkedInAt' | 'status'>) => void | Promise<void>;
+  onCheckOutVisitor: (visitorId: string) => void | Promise<void>;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
   demoMode?: boolean;
   vehicleLookupUrl?: string;
@@ -69,17 +69,41 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
     finally { setBusy(false); }
   };
 
-  const checkInVisitor = (event: React.FormEvent) => {
+  const [visitorBusy, setVisitorBusy] = useState(false);
+
+  const checkInVisitor = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!visitorName.trim() || !visitorCompany.trim() || !visitorHost.trim() || !receptionContactName.trim()) return;
-    onAddVisitor({
-      siteId: site.id, visitorName: visitorName.trim(), company: visitorCompany.trim(),
-      purpose: visitorPurpose, vehiclePlate: visitorPlate.trim() || undefined,
-      badgeNumber: 'G-' + Math.floor(1000 + Math.random() * 9000),
-      hostPerson: visitorHost.trim(), receptionContactName: receptionContactName.trim(), receptionConfirmedAt: new Date().toISOString(), notes: visitorNotes.trim() || undefined,
-    });
-    setMessage('Visitor check-in recorded.'); setVisitorName(''); setVisitorCompany('');
-    setVisitorHost(''); setReceptionContactName(''); setVisitorPlate(''); setVisitorNotes(''); setVisitorPurpose('client_guest');
+    if (visitorBusy || !visitorName.trim() || !visitorCompany.trim() || !visitorHost.trim() || !receptionContactName.trim()) return;
+    setVisitorBusy(true);
+    setError(''); setMessage('');
+    try {
+      await onAddVisitor({
+        siteId: site.id, visitorName: visitorName.trim(), company: visitorCompany.trim(),
+        purpose: visitorPurpose, vehiclePlate: visitorPlate.trim() || undefined,
+        badgeNumber: 'G-' + Math.floor(1000 + Math.random() * 9000),
+        hostPerson: visitorHost.trim(), receptionContactName: receptionContactName.trim(), receptionConfirmedAt: new Date().toISOString(), notes: visitorNotes.trim() || undefined,
+      });
+      setMessage('Visitor check-in recorded.'); setVisitorName(''); setVisitorCompany('');
+      setVisitorHost(''); setReceptionContactName(''); setVisitorPlate(''); setVisitorNotes(''); setVisitorPurpose('client_guest');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to confirm visitor check-in.');
+    } finally {
+      setVisitorBusy(false);
+    }
+  };
+
+  const checkOutVisitor = async (visitorId: string) => {
+    if (visitorBusy) return;
+    setVisitorBusy(true);
+    setError(''); setMessage('');
+    try {
+      await onCheckOutVisitor(visitorId);
+      setMessage('Visitor check-out recorded.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to confirm visitor check-out.');
+    } finally {
+      setVisitorBusy(false);
+    }
   };
 
   return <div className="space-y-5">
@@ -113,10 +137,10 @@ export function GatehouseView({ site, visitors, onAddVisitor, onCheckOutVisitor,
           <label className="block text-sm text-slate-600 dark:text-slate-300">Receptionist who confirmed the visit *<input required value={receptionContactName} onChange={e=>setReceptionContactName(e.target.value)} className={inputClass+' mt-1'} placeholder="Name confirmed by phone"/></label>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="block text-sm text-slate-600 dark:text-slate-300">Purpose<select value={visitorPurpose} onChange={e=>setVisitorPurpose(e.target.value as VisitorPurpose)} className={inputClass+' mt-1'}><option value="client_guest">Guest</option><option value="delivery">Delivery</option><option value="contractor">Contractor</option><option value="inspection">Inspection</option><option value="maintenance">Maintenance</option><option value="other">Other</option></select></label><label className="block text-sm text-slate-600 dark:text-slate-300">Vehicle plate<input value={visitorPlate} onChange={e=>setVisitorPlate(e.target.value.toUpperCase())} className={inputClass+' mt-1'}/></label></div>
           <label className="block text-sm text-slate-600 dark:text-slate-300">Notes<input value={visitorNotes} onChange={e=>setVisitorNotes(e.target.value)} className={inputClass+' mt-1'}/></label>
-          <button className={actionClass+' w-full'}><UserRoundPlus size={17}/> Check in visitor</button>
+          <button disabled={visitorBusy} className={actionClass+' w-full'}><UserRoundPlus size={17}/> Check in visitor</button>
         </form>
         <div className="border-t border-slate-200 dark:border-slate-800 pt-3"><div className="mb-2 flex items-center justify-between"><h4 className="font-semibold text-sm">Currently on site</h4><span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs">{currentVisitors.length}</span></div>
-          {currentVisitors.length===0?<p className="py-4 text-center text-xs text-slate-500">No visitors currently on site.</p>:<div className="max-h-64 space-y-2 overflow-auto">{currentVisitors.map(v=><div key={v.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 p-3"><div className="min-w-0"><p className="truncate text-sm font-semibold">{v.visitorName}</p><p className="truncate text-xs text-slate-500">{v.company} · {v.vehiclePlate || 'No vehicle'}</p><p className="text-[11px] text-slate-400">Since {new Date(v.checkedInAt).toLocaleTimeString()}</p></div><button onClick={()=>onCheckOutVisitor(v.id)} className="shrink-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold"><LogOut size={13} className="inline mr-1"/>Out</button></div>)}</div>}
+          {currentVisitors.length===0?<p className="py-4 text-center text-xs text-slate-500">No visitors currently on site.</p>:<div className="max-h-64 space-y-2 overflow-auto">{currentVisitors.map(v=><div key={v.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 p-3"><div className="min-w-0"><p className="truncate text-sm font-semibold">{v.visitorName}</p><p className="truncate text-xs text-slate-500">{v.company} · {v.vehiclePlate || 'No vehicle'}</p><p className="text-[11px] text-slate-400">Since {new Date(v.checkedInAt).toLocaleTimeString()}</p></div><button disabled={visitorBusy} onClick={()=>void checkOutVisitor(v.id)} className="shrink-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold"><LogOut size={13} className="inline mr-1"/>Out</button></div>)}</div>}
         </div>
       </section>
     </div>

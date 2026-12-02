@@ -1888,7 +1888,7 @@ export default function App() {
   }
 
   if (assignedGatehouseSite && authUser) {
-    return <AssignedGatehousePortal assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
+    return <AssignedGatehousePortal key={JSON.stringify([authUser?.uid, assignedGatehouseSite.companyId, assignedGatehouseSite.sitePk])} assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
   }
   if (assignedGuardSite && authUser) {
     return <AssignedGuardPortal key={JSON.stringify([authUser?.uid, assignedGuardSite.companyId, assignedGuardSite.sitePk])} actorUid={authUser?.uid ?? ''} assignedSite={assignedGuardSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;

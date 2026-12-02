@@ -33,52 +33,45 @@ export function AssignedGatehousePortal({ assignedSite, authedFetch, onSignOut, 
     zoneOptions: [],
   }), [assignedSite]);
 
-  const refresh = useCallback(async () => {
-    const response = await authedFetch(base + '/gatehouse');
-    const data = await response.json() as { visitors?: VisitorRecord[] };
-    setVisitors(data.visitors ?? []);
-  }, [authedFetch, base]);
-
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
-    authedFetch(base + '/gatehouse')
-      .then((response) => response.json())
-      .then((data: { visitors?: VisitorRecord[] }) => {
-        if (!cancelled) setVisitors(data.visitors ?? []);
+    setError('');
+    void authedFetch(base + '/gatehouse', { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error('Unable to load the assigned gatehouse.');
+        const data = await response.json() as { visitors?: VisitorRecord[] };
+        if (!controller.signal.aborted) setVisitors(data.visitors ?? []);
       })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Unable to load gatehouse.');
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Unable to load gatehouse.');
       })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [authedFetch, base]);
 
   const checkIn = useCallback(async (visitor: Omit<VisitorRecord, 'id' | 'checkedInAt' | 'status'>) => {
-    setError('');
-    try {
-      await authedFetch(base + '/visitors/check-in', {
-        method: 'POST',
-        body: JSON.stringify({ visitor }),
-      });
-      await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to check visitor in.');
-    }
-  }, [authedFetch, base, refresh]);
+    const response = await authedFetch(base + '/visitors/check-in', {
+      method: 'POST',
+      body: JSON.stringify({ visitor }),
+    });
+    const data = await response.json() as { visitor?: VisitorRecord; error?: string };
+    if (!response.ok || !data.visitor) throw new Error(data.error || 'Unable to confirm visitor check-in.');
+    const created = data.visitor;
+    setVisitors(current => [created, ...current.filter(record => record.id !== created.id)]);
+  }, [authedFetch, base]);
 
   const checkOut = useCallback(async (visitorId: string) => {
-    setError('');
-    try {
-      await authedFetch(base + '/visitors/' + encodeURIComponent(visitorId) + '/check-out', {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
-      await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to check visitor out.');
+    const response = await authedFetch(base + '/visitors/' + encodeURIComponent(visitorId) + '/check-out', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error || 'Unable to confirm visitor check-out.');
     }
-  }, [authedFetch, base, refresh]);
+    setVisitors(current => current.filter(record => record.id !== visitorId));
+  }, [authedFetch, base]);
 
   if (loading) return <div className="p-8 text-sm text-slate-500">Loading assigned gatehouse…</div>;
   return (
@@ -96,8 +89,8 @@ export function AssignedGatehousePortal({ assignedSite, authedFetch, onSignOut, 
         <GatehouseView
           site={site}
           visitors={visitors}
-          onAddVisitor={(visitor) => { void checkIn(visitor); }}
-          onCheckOutVisitor={(visitorId) => { void checkOut(visitorId); }}
+          onAddVisitor={checkIn}
+          onCheckOutVisitor={checkOut}
           authedFetch={authedFetch}
           vehicleLookupUrl={base + '/vehicles'}
           vehicleMovementUrl={base + '/vehicle-movements'}
