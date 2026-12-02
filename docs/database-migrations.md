@@ -44,3 +44,22 @@ The additive migration `0006_activity_actor_audit.sql` adds a nullable `activity
 ## Company membership audit migration
 
 The additive migration `0007_company_membership_audit.sql` creates append-only company membership lifecycle events. It records who added/reactivated or revoked a company member, the target UID, assigned role and timestamp. Existing memberships are not rewritten; events begin when the new membership administration endpoints are used. Revoking a membership retains the membership row and event history.
+
+## Railway private PostgreSQL
+
+Use an isolated sample-data environment for pilot rehearsal. Set these
+references on the application service, substituting the actual private
+PostgreSQL service name for `Postgres`.
+
+| Application variable | Railway reference |
+| --- | --- |
+| `SQL_HOST` | `${{Postgres.RAILWAY_PRIVATE_DOMAIN}}` |
+| `SQL_PORT` | The PostgreSQL service's internal listening port (normally `5432`) |
+| `SQL_DB_NAME` | `${{Postgres.PGDATABASE}}` |
+
+Provide `SQL_USER` and `SQL_PASSWORD` as sealed variables for the runtime
+role. Supply `SQL_ADMIN_USER` and `SQL_ADMIN_PASSWORD` only to the migration
+job. Run migrations from inside the same Railway environment so the job can
+reach the private hostname. Check the target database identity and backup
+before running the migration command. Keep the sample preview separate from
+authenticated workspace data.
