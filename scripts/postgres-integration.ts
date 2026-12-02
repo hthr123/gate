@@ -1,10 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
-import { activityLogs, checkpoints, pushAlerts, sites, users } from '../src/db/schema.ts';
+import { activityLogs, checkpoints, companies, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from '../src/db/checkpoint-credentials.ts';
+import { issueCheckpointReader, issueGuardCard, recordReaderTap } from '../src/db/card-readers.ts';
 import { getVehiclePhoto, listGatehouseVehicleMatches, registerVehicle } from '../src/db/vehicles.ts';
 
 if (process.env.CI !== 'true' || process.env.SQL_HOST !== '127.0.0.1' ||
@@ -82,6 +83,36 @@ try {
   assert.equal(events[0].type, 'ALERT');
   assert.match(events[0].message, /Overdue sample/);
   console.log('Concurrent escalation checks and repeat execution passed.');
+
+  const [company] = await db.insert(companies).values({ name: 'Sample company' }).returning();
+  const [targetSite] = await db.update(sites).set({ companyId: company.id })
+    .where(and(eq(sites.ownerUid, ownerUid), eq(sites.siteId, siteId))).returning();
+  const [assignment] = await db.insert(siteAssignments).values({
+    sitePk: targetSite.pk, userUid: otherUid, role: 'guard',
+  }).returning();
+  const card = await issueGuardCard(targetSite.pk, otherUid);
+  const reader = await issueCheckpointReader(targetSite.pk, ownerUid, siteId, checkpointId);
+  assert.ok(card && reader);
+  const eventId = randomUUID();
+  const [tap, retry] = await Promise.all([
+    recordReaderTap(reader, card, eventId), recordReaderTap(reader, card, eventId),
+  ]);
+  assert.equal(tap.result, 'recorded');
+  assert.deepEqual(tap, retry);
+  const scans = (await db.select().from(activityLogs).where(eq(activityLogs.ownerUid, ownerUid)))
+    .filter(record => record.type === 'CHECKPOINT');
+  assert.equal(scans.length, 1);
+  assert.equal(scans[0].actorUid, otherUid);
+  const replacement = await issueCheckpointReader(targetSite.pk, ownerUid, siteId, checkpointId);
+  assert.ok(replacement);
+  assert.equal((await recordReaderTap(reader, card, randomUUID())).result, 'denied');
+  await db.update(siteAssignments).set({ status: 'revoked', updatedAt: new Date() })
+    .where(eq(siteAssignments.id, assignment.id));
+  assert.equal((await recordReaderTap(replacement, card, randomUUID())).result, 'denied');
+  await db.update(siteAssignments).set({ status: 'active', updatedAt: new Date(Date.now() + 1000) })
+    .where(eq(siteAssignments.id, assignment.id));
+  assert.equal((await recordReaderTap(replacement, card, randomUUID())).result, 'denied');
+  console.log('Reader retries, guard attribution, key rotation and assignment invalidation passed.');
 } finally {
   await createPool().end();
 }

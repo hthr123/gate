@@ -687,3 +687,18 @@ export const usersRelations = relations(users, ({ many }) => ({
   armoryWeapons: many(armoryWeapons),
   armoryHandovers: many(armoryHandovers),
 }));
+
+export const guardCardCredentials = pgTable('guard_card_credentials', {
+  assignmentId: integer('assignment_id').primaryKey().references(() => siteAssignments.id, { onDelete: 'cascade' }),
+  assignmentVersion: text('assignment_version').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+});
+
+export const checkpointReaders = pgTable('checkpoint_readers', {
+  id: serial('id').primaryKey(),
+  sitePk: integer('site_pk').notNull().references(() => sites.pk, { onDelete: 'cascade' }),
+  checkpointPk: integer('checkpoint_pk').notNull().references(() => checkpoints.pk, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+}, table => [
+  uniqueIndex('checkpoint_readers_site_checkpoint_idx').on(table.sitePk, table.checkpointPk),
+]);

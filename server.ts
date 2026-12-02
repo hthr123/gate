@@ -27,6 +27,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
+import { issueCheckpointReader, issueGuardCard, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
@@ -561,6 +562,54 @@ async function startServer() {
     }
   });
 
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/guard-cards', requireAuth, async (req: AuthRequest, res) => {
+    const guardUid = req.body?.guardUid;
+    if (typeof guardUid !== 'string' || !guardUid.trim() || guardUid.length > 128) {
+      res.status(400).json({ error: 'Select an active guard at this site.' });
+      return;
+    }
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'checkpoint_configure'
+      );
+      const cardKey = await issueGuardCard(context.sitePk, guardUid);
+      if (!cardKey) { res.status(404).json({ error: 'Active guard assignment not found.' }); return; }
+      res.set('Cache-Control', 'no-store').status(201).json({ cardKey });
+    } catch {
+      res.status(403).json({ error: 'Unable to issue a guard card at this site.' });
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/reader', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'checkpoint_configure'
+      );
+      const readerKey = await issueCheckpointReader(
+        context.sitePk, context.ownerUid, context.siteId, String(req.params.checkpointId)
+      );
+      if (!readerKey) { res.status(404).json({ error: 'Checkpoint not found at this site.' }); return; }
+      res.set('Cache-Control', 'no-store').status(201).json({ readerKey });
+    } catch {
+      res.status(403).json({ error: 'Unable to provision a checkpoint reader at this site.' });
+    }
+  });
+
+  app.post('/api/reader/taps', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const outcome = await recordReaderTap(req.get('X-Reader-Key'), req.body?.cardKey, req.body?.eventId);
+      switch (outcome.result) {
+        case 'invalid': res.status(400).json({ error: 'Invalid reader tap.' }); return;
+        case 'denied': res.status(403).json({ error: 'Reader or card is not authorised.' }); return;
+        case 'conflict': res.status(409).json({ error: 'Tap identifier already used.' }); return;
+        case 'recorded': res.json({ ok: true, scannedAt: outcome.scannedAt }); return;
+      }
+    } catch {
+      res.status(503).json({ error: 'Unable to record tap. Retry with the same event ID.' });
+    }
+  });
 
   // Supervisors rotate a high-entropy per-checkpoint secret. The raw secret is
   // returned once for programming an NFC tag or QR label; only its SHA-256 hash is stored.

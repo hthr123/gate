@@ -106,6 +106,13 @@
       "when": 1796083214000,
       "tag": "0015_private_vehicle_photographs",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796083215000,
+      "tag": "0016_guard_card_readers",
+      "breakpoints": true
     }
   ]
 }
