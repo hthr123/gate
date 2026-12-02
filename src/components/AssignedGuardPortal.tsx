@@ -19,7 +19,7 @@ interface Props {
   onSwitchSite?: () => void;
 }
 type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[] };
-const makeId = () => 'INC-' + Date.now().toString(36).toUpperCase();
+const makeId = () => 'INC-' + crypto.randomUUID();
 
 export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
   const base = '/api/ops/organisations/' + assignedSite.companyId + '/sites/' + assignedSite.sitePk;
@@ -44,8 +44,8 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
   const [outgoingCallsign, setOutgoingCallsign] = useState('');
   const [incomingName, setIncomingName] = useState('');
   const [incomingCallsign, setIncomingCallsign] = useState('');
-  const [keysAccounted, setKeysAccounted] = useState(true);
-  const [radiosAccounted, setRadiosAccounted] = useState(true);
+  const [keysAccounted, setKeysAccounted] = useState(false);
+  const [radiosAccounted, setRadiosAccounted] = useState(false);
   const [equipmentNotes, setEquipmentNotes] = useState('');
   const [vehicleMileage, setVehicleMileage] = useState('');
   const [standingOrdersText, setStandingOrdersText] = useState('');
@@ -100,8 +100,8 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || 'Incident report was not accepted.');
       setIncidentTitle(''); setIncidentZone(''); setSeverity(IncidentSeverity.MEDIUM); setDescription('');
-      await refresh();
       setNotice('Incident submitted to site operations.');
+      await refresh().catch(() => setError('Incident saved, but the activity list could not be refreshed.'));
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to submit incident.'); }
     finally { setSaving(false); }
   };
@@ -141,8 +141,9 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || 'Shift handover could not be submitted.');
       setShiftWindow(''); setOutgoingName(''); setOutgoingCallsign(''); setIncomingName(''); setIncomingCallsign('');
-      setEquipmentNotes(''); setVehicleMileage(''); setStandingOrdersText(''); setOpenHazards('');
-      await refresh(); setNotice('Shift handover submitted for supervisor review.');
+      setEquipmentNotes(''); setVehicleMileage(''); setStandingOrdersText(''); setOpenHazards(''); setKeysAccounted(false); setRadiosAccounted(false);
+      setNotice('Shift handover submitted for supervisor review.');
+      await refresh().catch(() => setError('Handover saved, but the activity list could not be refreshed.'));
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to submit shift handover.'); }
     finally { setSavingPassDown(false); }
   };
@@ -164,7 +165,7 @@ export function AssignedGuardPortal({ assignedSite, authedFetch, onSignOut, onSw
   if (loading) return <div className="min-h-screen p-8 text-sm text-slate-500">Loading assigned Guard workspace…</div>;
   return <main className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
     <header className="mx-auto mb-6 flex max-w-3xl items-center justify-between gap-3">
-      <div><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Watchpost · Guard</p><h1 className="text-2xl font-bold text-slate-900 dark:text-white">{assignedSite.name}</h1><p className="text-sm text-slate-500">{assignedSite.address}</p></div>
+      <div><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Watchpost · {assignedSite.role === 'site_supervisor' ? 'Site Supervisor' : 'Guard'}</p><h1 className="text-2xl font-bold text-slate-900 dark:text-white">{assignedSite.name}</h1><p className="text-sm text-slate-500">{assignedSite.address}</p></div>
       <div className="flex gap-2">{onSwitchSite && <button type="button" onClick={onSwitchSite} className="rounded-lg border px-3 py-2 text-sm">Switch site</button>}<button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button></div>
     </header>
     <div className="mx-auto max-w-3xl space-y-5">
