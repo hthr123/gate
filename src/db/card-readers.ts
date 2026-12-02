@@ -3,13 +3,21 @@ import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   activityLogs, checkpointReaders, checkpoints, clients, companies,
-  guardCardCredentials, siteAssignments, sites,
+  guardCardCredentials, siteAssignments, sites, users,
 } from './schema.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const token = () => randomBytes(32).toString('base64url');
 const validToken = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+
+export async function listCardEligibleGuards(sitePk: number) {
+  return db.select({ uid: users.uid, name: users.displayName })
+    .from(siteAssignments).innerJoin(users, eq(users.uid, siteAssignments.userUid))
+    .where(and(eq(siteAssignments.sitePk, sitePk), eq(siteAssignments.role, 'guard'),
+      eq(siteAssignments.status, 'active')))
+    .orderBy(users.displayName, users.uid);
+}
 
 export async function issueGuardCard(sitePk: number, guardUid: string): Promise<string | null> {
   const secret = token();

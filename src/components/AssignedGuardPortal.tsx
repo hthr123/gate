@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
+import { CardReaderProvisioning } from './CardReaderProvisioning';
 import { VehiclesView } from './VehiclesView';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { auth } from '../lib/firebase';
@@ -322,6 +323,9 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
           <summary className="cursor-pointer font-semibold">Vehicle register</summary>
           {vehicleRegisterOpen && <VehiclesView site={site} authedFetch={authedFetch} assignedSiteBase={base} />}
         </details>
+      )}
+      {assignedSite.role === 'site_supervisor' && site && (
+        <CardReaderProvisioning base={base} checkpoints={checkpoints} authedFetch={authedFetch} />
       )}
       {queueWarning && <p role="status" className="rounded-xl border p-3 text-sm">{queueWarning}</p>}
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}

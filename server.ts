@@ -27,7 +27,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
-import { issueCheckpointReader, issueGuardCard, recordReaderTap } from './src/db/card-readers.ts';
+import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
@@ -562,6 +562,17 @@ async function startServer() {
     }
   });
 
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/guard-cards', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'checkpoint_configure'
+      );
+      res.set('Cache-Control', 'no-store').json({ guards: await listCardEligibleGuards(context.sitePk) });
+    } catch {
+      res.status(403).json({ error: 'Unable to load guard assignments at this site.' });
+    }
+  });
 
   app.post('/api/ops/organisations/:companyId/sites/:sitePk/guard-cards', requireAuth, async (req: AuthRequest, res) => {
     const guardUid = req.body?.guardUid;
