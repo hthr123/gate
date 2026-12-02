@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
-import { activityLogs, checkpoints, companies, guards, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
+import { activityLogs, checkpoints, companies, guards, pushAlerts, shifts, siteAssignments, sites, users } from '../src/db/schema.ts';
 import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from '../src/db/shift-attendance.ts';
 import { listActivePatrolVisits } from '../src/db/patrol-progress.ts';
 import { recordOverduePatrolCheckpoints } from '../src/db/patrol-deadlines.ts';
@@ -19,6 +19,19 @@ if (process.env.CI !== 'true' || process.env.SQL_HOST !== '127.0.0.1' ||
 }
 
 try {
+  const [legacySite] = await db.select().from(sites).where(eq(sites.ownerUid, 'legacy-ci-owner'));
+  assert.equal(legacySite.name, 'Legacy CI site');
+  assert.equal(legacySite.companyId, null);
+  const [legacyShift] = await db.select().from(shifts).where(eq(shifts.ownerUid, 'legacy-ci-owner'));
+  assert.equal(legacyShift.shiftId, 'legacy-shift');
+  assert.equal(legacyShift.status, 'SCHEDULED');
+  assert.equal(legacyShift.startsAt, null);
+  assert.equal(legacyShift.clockedInAt, null);
+  const [legacyActivity] = await db.select().from(activityLogs).where(eq(activityLogs.ownerUid, 'legacy-ci-owner'));
+  assert.equal(legacyActivity.message, 'Historical sample checkpoint');
+  assert.equal(legacyActivity.actorUid, 'legacy-ci-owner');
+  assert.equal(legacyActivity.verifiedCheckpointId, null);
+
   const ownerUid = randomUUID();
   const otherUid = randomUUID();
   const siteId = 'training-site';

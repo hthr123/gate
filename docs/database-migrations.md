@@ -63,3 +63,18 @@ job. Run migrations from inside the same Railway environment so the job can
 reach the private hostname. Check the target database identity and backup
 before running the migration command. Keep the sample preview separate from
 authenticated workspace data.
+
+
+## Upgrade rehearsal
+
+The first numbered migration assumes the pre-Phase 1 workspace tables already
+exist. For a fresh pilot database, establish that baseline first. The
+PostgreSQL CI job uses the legacy schema pinned in the workflow, inserts a
+sample workspace, runs the release migration chain twice, then checks the
+retained records and exercises the current application operations.
+
+For an existing installation, rehearse the upgrade on a backed-up copy of the
+actual target. Compare its migration journal and schema with the rehearsed
+baseline before running `bun run db:migrate`. Schema push is used only to
+initialize the empty disposable CI database. The release upgrade uses the
+numbered migrations.

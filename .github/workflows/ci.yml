@@ -53,13 +53,27 @@ jobs:
       SQL_DB_NAME: watchpost_ci
       SQL_USER: watchpost_ci
       SQL_PASSWORD: watchpost_ci
+      SQL_ADMIN_USER: watchpost_ci
+      SQL_ADMIN_PASSWORD: watchpost_ci
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the pre-migration schema
+        uses: actions/checkout@v4
+        with:
+          ref: a26fae7919a0ab8c3f4abe4b5d10f34dd998255c
+          path: .ci-legacy
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
-      - name: Create schema in disposable database
+      - name: Create legacy schema in disposable database
         run: bunx drizzle-kit push --config=drizzle.ci.config.ts
-      - name: Exercise vehicle photo and alert persistence
+      - name: Seed sample records before migration
+        run: bun run scripts/seed-legacy-ci.ts
+      - name: Apply and re-run the release migration chain
+        run: |
+          bun run db:migrate
+          bun run db:migrate
+      - name: Verify the upgrade and operational workflows
         run: bun run scripts/postgres-integration.ts

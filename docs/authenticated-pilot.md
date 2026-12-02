@@ -1,6 +1,6 @@
 # Watchpost authenticated pilot rehearsal
 
-Use a separate Railway environment and a private PostgreSQL database with sample data. Keep the public sample preview in demo mode. Run the migration journal check and apply the migrations to the isolated database using the process in [Database migrations](database-migrations.md).
+Use a separate Railway environment and a private PostgreSQL database with sample data. Keep the public sample preview in demo mode. For an empty pilot database, establish the legacy schema before running the numbered migrations. Follow the rehearsal process in [Database migrations](database-migrations.md).
 
 ## Firebase access
 

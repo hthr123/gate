@@ -6,7 +6,7 @@ if (process.env.CI !== 'true' || process.env.SQL_HOST !== '127.0.0.1' ||
 }
 
 export default defineConfig({
-  schema: './src/db/schema.ts',
+  schema: './.ci-legacy/src/db/schema.ts',
   dialect: 'postgresql',
   dbCredentials: {
     host: '127.0.0.1',
