@@ -19,6 +19,7 @@ import {
 } from './src/db/organisations.ts';
 import 'dotenv/config';
 import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from './src/db/shift-attendance.ts';
+import { recordOverduePatrolCheckpoints } from './src/db/patrol-deadlines.ts';
 import { recordRosterNoShows } from './src/db/roster-no-shows.ts';
 import { recordOverdueCriticalAlerts } from './src/db/alert-escalation.ts';
 import express from 'express';
@@ -2103,6 +2104,7 @@ function startAlertChecks() {
   const checks: Array<() => Promise<void>> = [];
   if (process.env.WATCHPOST_ALERT_ESCALATION === 'true') checks.push(recordOverdueCriticalAlerts);
   if (process.env.WATCHPOST_ROSTER_ALERTS === 'true') checks.push(recordRosterNoShows);
+  if (process.env.WATCHPOST_PATROL_ALERTS === 'true') checks.push(recordOverduePatrolCheckpoints);
   if (!checks.length || process.env.VITE_DEMO_MODE === 'true') return;
 
   let running = false;

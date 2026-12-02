@@ -29,3 +29,19 @@ Assigned site supervisors can acknowledge active alerts and see recent escalatio
 ## Authorisation boundary
 
 These routes retain the existing per-user `owner_uid` model. They do not grant access based solely on company membership or client membership. Company-wide operational access must not be enabled until the relevant read and write paths consistently enforce company, client, site assignment and role permissions.
+
+
+## Patrol checkpoint deadlines
+
+Set `WATCHPOST_PATROL_ALERTS=true` to check checkpoint deadlines every 30
+seconds. The worker only checks explicit checkpoints on routes linked to guards
+with active, dated shifts. For each checkpoint, the interval starts at the
+later of coverage start or the most recent verified site scan. A checkpoint
+with no earlier scan gets its first deadline from coverage start.
+
+The worker saves one high-priority in-app alert per missed deadline. A later
+scan starts the next interval. Supervisors review and acknowledge previous
+misses even if a later scan arrives. When escalation is also enabled, an
+unacknowledged patrol alert generates an in-app escalation after five minutes.
+This monitors checkpoint coverage for the site. Per-guard completion is a
+separate workflow. Both workers are disabled in the public demo.

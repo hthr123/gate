@@ -64,7 +64,7 @@ export interface PushAlert {
   id: string;
   siteId: SiteId;
   sensorCode: string;
-  sensorType: SensorType | 'ROSTER';
+  sensorType: SensorType | 'ROSTER' | 'PATROL';
   zone: string;
   x: number;
   y: number;

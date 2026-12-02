@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
-import { activityLogs, checkpoints, companies, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
+import { activityLogs, checkpoints, companies, guards, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
 import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from '../src/db/shift-attendance.ts';
+import { recordOverduePatrolCheckpoints } from '../src/db/patrol-deadlines.ts';
 import { recordRosterNoShows } from '../src/db/roster-no-shows.ts';
 import { recordAssignedCheckpointScan, upsertShiftRecord } from '../src/db/operations.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from '../src/db/checkpoint-credentials.ts';
@@ -183,6 +184,44 @@ try {
     .where(eq(siteAssignments.id, assignment.id));
   assert.equal((await recordReaderTap(replacement, card, randomUUID())).result, 'denied');
   console.log('Reader retries, guard attribution, key rotation and assignment invalidation passed.');
+  const unvisitedId = 'training-back-gate';
+  const checkpoint = { checkpointId: unvisitedId, code: 'BACK', label: 'Back gate', zone: 'Yard',
+    x: 0, y: 0, lastScannedSecAgo: 0, intervalSec: 60, lastGuardName: '', status: 'PENDING' };
+  await db.insert(checkpoints).values([
+    { ...checkpoint, ownerUid, siteId },
+    { ...checkpoint, ownerUid: otherUid, siteId },
+  ]);
+  await db.update(sites).set({ patrolRoutes: [{
+    id: 'training-route', name: 'Back gate route', waypoints: [], checkpointIds: [unvisitedId],
+  }] }).where(and(eq(sites.ownerUid, ownerUid), eq(sites.siteId, siteId)));
+  await db.insert(guards).values({
+    ownerUid, siteId, guardId: shift.guardId, callsign: shift.callsign, name: shift.guardName,
+    badgeId: 'sample', role: 'Guard', post: shift.post, initials: 'SG', status: 'ON_PATROL',
+    routeId: 'training-route', posX: 0, posY: 0, batteryPct: 100, radioDbm: -60,
+    lastCheckInSecAgo: 0, checkInIntervalSec: 60, shiftWindow: shift.window, notes: '',
+  });
+  const patrolAlerts = async () => (await db.select().from(pushAlerts)).filter(item => item.sensorType === 'PATROL');
+  await recordOverduePatrolCheckpoints(new Date('2026-12-02T09:30:59.000Z'));
+  assert.equal((await patrolAlerts()).length, 0);
+  await Promise.all([recordOverduePatrolCheckpoints(rosterNow), recordOverduePatrolCheckpoints(rosterNow)]);
+  await recordOverduePatrolCheckpoints(rosterNow);
+  const [missed] = await patrolAlerts();
+  assert.equal((await patrolAlerts()).length, 1);
+  assert.equal(missed.ownerUid, ownerUid);
+  assert.equal(missed.siteId, siteId);
+  assert.match(missed.message, /Back gate/);
+  await db.update(checkpoints).set({ lastVerifiedScanAt: rosterNow })
+    .where(and(eq(checkpoints.ownerUid, ownerUid), eq(checkpoints.checkpointId, unvisitedId)));
+  await recordOverduePatrolCheckpoints(new Date(rosterNow.getTime() + 59_000));
+  assert.equal((await patrolAlerts()).length, 1);
+  await recordOverduePatrolCheckpoints(new Date(rosterNow.getTime() + 60_000));
+  assert.equal((await patrolAlerts()).length, 2);
+  await db.update(pushAlerts).set({ createdAt: new Date(Date.now() - 360_000) })
+    .where(eq(pushAlerts.pk, missed.pk));
+  await recordOverdueCriticalAlerts();
+  const [patrolEscalation] = await db.select().from(activityLogs)
+    .where(and(eq(activityLogs.ownerUid, ownerUid), eq(activityLogs.logId, 'alert-escalation:' + missed.pk)));
+  assert.match(patrolEscalation.message, /Patrol alert unacknowledged/);
 } finally {
   await createPool().end();
 }

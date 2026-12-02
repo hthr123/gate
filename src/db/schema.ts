@@ -194,7 +194,7 @@ export const sites = pgTable(
     buildings: jsonb('buildings').$type<SiteBuilding[]>().notNull(),
     gates: jsonb('gates').$type<SiteGate[]>().notNull(),
     patrolRoutes: jsonb('patrol_routes')
-      .$type<{ id: string; name: string; waypoints: Point[] }[]>()
+      .$type<{ id: string; name: string; waypoints: Point[]; checkpointIds?: string[] }[]>()
       .notNull(),
     zoneOptions: jsonb('zone_options').$type<string[]>().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
