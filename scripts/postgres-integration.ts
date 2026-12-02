@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
-import { activityLogs, pushAlerts, sites, users } from '../src/db/schema.ts';
+import { activityLogs, checkpoints, pushAlerts, sites, users } from '../src/db/schema.ts';
+import { rotateCheckpointCredential, verifyCheckpointCredential } from '../src/db/checkpoint-credentials.ts';
 import { getVehiclePhoto, listGatehouseVehicleMatches, registerVehicle } from '../src/db/vehicles.ts';
 
 if (process.env.CI !== 'true' || process.env.SQL_HOST !== '127.0.0.1' ||
@@ -39,9 +40,27 @@ try {
   assert.equal(await getVehiclePhoto(otherUid, siteId, vehicle.id), null);
   const [gatehouseMatch] = await listGatehouseVehicleMatches(ownerUid, siteId, 'DEMO');
   assert.equal(gatehouseMatch.id, vehicle.id);
-  assert.equal('image' in gatehouseMatch, false);
-  assert.equal('photographUrl' in gatehouseMatch, false);
+  assert.equal(Object.hasOwn(gatehouseMatch, 'image'), false);
+  assert.equal(Object.hasOwn(gatehouseMatch, 'photographUrl'), false);
   console.log('Vehicle photo round trip and site and owner isolation passed.');
+
+  const checkpointId = 'sample-gate';
+  await db.insert(checkpoints).values({
+    ownerUid, siteId, checkpointId, code: 'GATE', label: 'Sample gate', zone: 'Entrance',
+    x: 0, y: 0, lastScannedSecAgo: 0, intervalSec: 60, lastGuardName: '', status: 'VERIFIED',
+  });
+  const previous = await rotateCheckpointCredential(ownerUid, ownerUid, siteId, checkpointId);
+  assert.equal(await verifyCheckpointCredential(ownerUid, siteId, checkpointId, previous.credential), true);
+  const rotations = await Promise.all([
+    rotateCheckpointCredential(ownerUid, ownerUid, siteId, checkpointId),
+    rotateCheckpointCredential(ownerUid, ownerUid, siteId, checkpointId),
+  ]);
+  const active = await Promise.all(rotations.map(({ credential }) =>
+    verifyCheckpointCredential(ownerUid, siteId, checkpointId, credential)));
+  assert.equal(active.filter(Boolean).length, 1);
+  assert.equal(await verifyCheckpointCredential(ownerUid, siteId, checkpointId, previous.credential), false);
+  assert.equal(await verifyCheckpointCredential(ownerUid, otherSiteId, checkpointId, rotations[active.indexOf(true)].credential), false);
+  console.log('Checkpoint rotation, revocation and exact site binding passed.');
 
   const old = new Date(Date.now() - 10 * 60_000);
   const critical = {

@@ -23,7 +23,7 @@ export async function rotateCheckpointCredential(
         eq(checkpoints.ownerUid, ownerUid),
         eq(checkpoints.siteId, siteId),
         eq(checkpoints.checkpointId, checkpointId),
-      )).limit(1);
+      )).limit(1).for('update');
     if (!checkpoint) throw new Error('Checkpoint not found at this assigned site.');
 
     await tx.update(checkpointCredentials)
