@@ -18,6 +18,8 @@ import {
   revokeCompanyMembership,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
+import { sql } from 'drizzle-orm';
+import { db } from './src/db/index.ts';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1909,7 +1911,52 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Watchpost server listening on port ${PORT}`);
+    startAlertEscalation();
   });
+}
+
+
+// Store one escalation per alert in the existing site activity history.
+function startAlertEscalation() {
+  if (process.env.WATCHPOST_ALERT_ESCALATION !== 'true' ||
+      process.env.VITE_DEMO_MODE === 'true') return;
+
+  let running = false;
+  const check = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const timestamp = new Date().toISOString();
+      await db.execute(sql`
+        WITH overdue AS (
+          SELECT a.pk, a.owner_uid, a.site_id, a.title
+          FROM push_alerts a
+          JOIN sites s ON s.owner_uid = a.owner_uid AND s.site_id = a.site_id
+          WHERE a.status = 'ACTIVE' AND a.severity = 'CRITICAL'
+            AND a.created_at <= LOCALTIMESTAMP - INTERVAL '5 minutes'
+            AND NOT EXISTS (
+              SELECT 1 FROM activity_logs l
+              WHERE l.owner_uid = a.owner_uid
+                AND l.log_id = 'alert-escalation:' || a.pk::text
+            )
+          ORDER BY a.created_at, a.pk
+          LIMIT 100
+          FOR UPDATE OF a SKIP LOCKED
+        )
+        INSERT INTO activity_logs (owner_uid, log_id, site_id, timestamp, guard_name, callsign, type, message)
+        SELECT owner_uid, 'alert-escalation:' || pk::text, site_id, ${timestamp},
+               'Watchpost', 'SYSTEM', 'ALERT', 'Critical alert unacknowledged for five minutes: ' || title
+        FROM overdue
+        ON CONFLICT (owner_uid, log_id) DO NOTHING
+      `);
+    } catch (error) {
+      console.error('Watchpost alert escalation check failed:', error);
+    } finally {
+      running = false;
+    }
+  };
+  void check();
+  setInterval(() => void check(), 30_000).unref();
 }
 
 startServer().catch((err) => {
