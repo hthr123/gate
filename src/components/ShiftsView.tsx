@@ -140,7 +140,7 @@ export function ShiftsView({
                                   <span>Clock In</span>
                                 </button>
                               )}
-                              {row.status === 'ACTIVE' && (
+                              {row.status === 'ACTIVE' && !row.clockedInAt && (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -152,7 +152,7 @@ export function ShiftsView({
                                   <span>Complete Shift</span>
                                 </button>
                               )}
-                              {row.status === 'COMPLETED' && (
+                              {row.status === 'COMPLETED' && !row.clockedInAt && (
                                 <button
                                   type="button"
                                   onClick={() =>

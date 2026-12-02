@@ -282,6 +282,9 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         status: sh.status as ShiftStatus,
         startsAt: sh.startsAt?.toISOString(),
         endsAt: sh.endsAt?.toISOString(),
+        assignmentId: sh.assignmentId ?? undefined,
+        clockedInAt: sh.clockedInAt?.toISOString(),
+        clockedOutAt: sh.clockedOutAt?.toISOString(),
       })),
       activity: logRows.map((l) => ({
         id: l.logId,
@@ -1181,7 +1184,7 @@ export function shiftSchedule(shift: ShiftAssignment) {
 export async function upsertShiftRecord(uid: string, shift: ShiftAssignment) {
   try {
     await assertOwnedSite(uid, shift.siteId);
-    await db
+    const updated = await db
       .insert(shifts)
       .values({
         ownerUid: uid,
@@ -1198,12 +1201,13 @@ export async function upsertShiftRecord(uid: string, shift: ShiftAssignment) {
       })
       .onConflictDoUpdate({
         target: [shifts.ownerUid, shifts.shiftId],
-        setWhere: eq(shifts.siteId, shift.siteId),
+        setWhere: and(eq(shifts.siteId, shift.siteId), sql`${shifts.clockedInAt} is null`),
         set: {
           status: shift.status,
           ...shiftSchedule(shift),
         },
-      });
+      }).returning({ id: shifts.shiftId });
+    return updated.length === 1;
   } catch (error) {
     console.error('Database query failed in upsertShiftRecord:', error);
     throw new Error('Failed to update shift assignment.', { cause: error });

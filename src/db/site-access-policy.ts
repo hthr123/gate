@@ -18,6 +18,7 @@ export type SiteOperationalAction =
   | 'incident_resolve'
   | 'sensor_manage'
   | 'alert_manage'
+  | 'shift_attendance'
   | 'shift_manage'
   | 'visitor_manage'
   | 'pass_down_acknowledge'
@@ -34,6 +35,7 @@ const GUARD_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([
   'incident_create',
   'pass_down_create',
   'activity_append',
+  'shift_attendance',
 ]);
 
 const GATEHOUSE_ACTIONS: ReadonlySet<SiteOperationalAction> = new Set([

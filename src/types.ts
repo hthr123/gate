@@ -230,6 +230,9 @@ export interface ShiftAssignment {
   status: ShiftStatus;
   startsAt?: string;
   endsAt?: string;
+  assignmentId?: number;
+  clockedInAt?: string;
+  clockedOutAt?: string;
 }
 
 export type VisitorPurpose =

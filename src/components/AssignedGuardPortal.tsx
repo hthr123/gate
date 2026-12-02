@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
+import { GuardAttendance, SupervisorRosterLink } from './RosterAttendance';
 import { CardReaderProvisioning } from './CardReaderProvisioning';
 import { SupervisorIncidentPhotos } from './SupervisorIncidentPhotos';
 import type { Guard, IncidentPhoto } from '../types';
@@ -380,6 +381,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       <div className="flex gap-2">{onSwitchSite && <button type="button" onClick={onSwitchSite} className="rounded-lg border px-3 py-2 text-sm">Switch site</button>}<button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-sm"><LogOut className="mr-1 inline h-4 w-4"/>Sign out</button></div>
     </header>
     <div className="mx-auto max-w-3xl space-y-5">
+      {assignedSite.role === 'guard' && <GuardAttendance key={base + actorUid} base={base} fetch={authedFetch} />}
       {pendingScans > 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{pendingScans} checkpoint scan(s) awaiting verification. <button type="button" className="underline" onClick={() => void flushScans()}>Retry upload</button></p>}
       {scanWarning && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{scanWarning}</p>}
       {queuedCount > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{queuedCount} incident report(s) awaiting server confirmation. Keep this device secure and do not clear browser storage.<button type="button" className="ml-2 underline" onClick={() => void flushQueue()}>Retry upload</button></div>}
@@ -433,6 +435,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       {assignedSite.role === 'site_supervisor' && <section className="rounded-2xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Shift command overview</h2><button type="button" onClick={() => { setError(''); void refresh().catch(() => setError('Refresh failed. Showing last loaded records.')); }} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>
         <p className="mt-2 text-xs text-slate-500">Automatically refreshes every 30 seconds while visible and online. Not live tracking. {refreshedAt && 'Last loaded: ' + new Date(refreshedAt).toLocaleString()}</p>
+        <SupervisorRosterLink key={base + actorUid} base={base} fetch={authedFetch} shifts={shifts} onSaved={refresh} />
         {syncWarning && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">{syncWarning}</p>}
         {overdueCheckpoints.length > 0 && <p role="status" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">Patrol attention required: {overdueCheckpoints.length} overdue checkpoint(s). Confirm officer safety and investigate missed patrols.</p>}
         <div className="my-4 grid grid-cols-2 gap-3">

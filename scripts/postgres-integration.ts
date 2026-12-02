@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { createPool, db } from '../src/db/index.ts';
 import { recordOverdueCriticalAlerts } from '../src/db/alert-escalation.ts';
 import { activityLogs, checkpoints, companies, pushAlerts, siteAssignments, sites, users } from '../src/db/schema.ts';
+import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from '../src/db/shift-attendance.ts';
 import { recordRosterNoShows } from '../src/db/roster-no-shows.ts';
 import { recordAssignedCheckpointScan, upsertShiftRecord } from '../src/db/operations.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from '../src/db/checkpoint-credentials.ts';
@@ -113,6 +114,29 @@ try {
   const [assignment] = await db.insert(siteAssignments).values({
     sitePk: targetSite.pk, userUid: otherUid, role: 'guard',
   }).returning();
+  const attendanceSite = { ownerUid, siteId, sitePk: targetSite.pk };
+  const rosterId = 'training-roster';
+  assert.equal(await linkRosterGuard(attendanceSite, rosterId, ownerUid), false);
+  assert.equal(await linkRosterGuard(attendanceSite, rosterId, otherUid), true);
+  assert.equal((await listMyRosterShifts(attendanceSite, ownerUid, rosterNow)).length, 0);
+  assert.equal((await listMyRosterShifts(attendanceSite, otherUid, rosterNow)).length, 1);
+  assert.equal(await recordGuardAttendance(attendanceSite, ownerUid, rosterId, 'in', rosterNow), null);
+  assert.equal(await recordGuardAttendance({ ...attendanceSite, siteId: otherSiteId }, otherUid, rosterId, 'in', rosterNow), null);
+  assert.equal(await recordGuardAttendance(attendanceSite, otherUid, rosterId, 'out', rosterNow), null);
+  const arrivals = await Promise.all([
+    recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow),
+    recordGuardAttendance(attendanceSite, otherUid, rosterId, 'in', rosterNow),
+  ]);
+  assert.deepEqual(arrivals, [rosterNow, rosterNow]);
+  assert.equal(await linkRosterGuard(attendanceSite, rosterId, otherUid), false);
+  assert.equal(await upsertShiftRecord(ownerUid, { ...shift, status: 'SCHEDULED' }), false);
+  const departure = new Date(rosterNow.getTime() + 60_000);
+  assert.deepEqual(await recordGuardAttendance(attendanceSite, otherUid, rosterId, 'out', departure), departure);
+  const attendanceLogs = (await db.select().from(activityLogs).where(eq(activityLogs.ownerUid, ownerUid)))
+    .filter(record => record.logId.startsWith('roster-attendance:'));
+  assert.equal(attendanceLogs.length, 2);
+  assert.ok(attendanceLogs.every(record => record.actorUid === otherUid));
+
   const card = await issueGuardCard(targetSite.pk, otherUid);
   const reader = await issueCheckpointReader(targetSite.pk, ownerUid, siteId, checkpointId);
   assert.ok(card && reader);

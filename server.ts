@@ -18,6 +18,7 @@ import {
   revokeCompanyMembership,
 } from './src/db/organisations.ts';
 import 'dotenv/config';
+import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from './src/db/shift-attendance.ts';
 import { recordRosterNoShows } from './src/db/roster-no-shows.ts';
 import { recordOverdueCriticalAlerts } from './src/db/alert-escalation.ts';
 import express from 'express';
@@ -564,6 +565,60 @@ async function startServer() {
     }
   });
 
+
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/my-roster', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'shift_attendance'
+      );
+      res.set('Cache-Control', 'no-store').json({ shifts: await listMyRosterShifts(context, req.user!.uid) });
+    } catch (error) {
+      respondToAttendanceError(error, res);
+    }
+  });
+
+  app.put('/api/ops/organisations/:companyId/sites/:sitePk/roster/:shiftId/guard', requireAuth, async (req: AuthRequest, res) => {
+    const { guardUid } = req.body ?? {};
+    if (!req.params.shiftId || req.params.shiftId.length > 160 ||
+        typeof guardUid !== 'string' || !guardUid || guardUid.length > 128) {
+      res.status(400).json({ error: 'Provide a shift and an assigned guard.' });
+      return;
+    }
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'shift_manage'
+      );
+      if (!await linkRosterGuard(context, req.params.shiftId, guardUid)) {
+        res.status(409).json({ error: 'Select a dated scheduled shift and an active guard at this site.' });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      respondToAttendanceError(error, res);
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/roster/:shiftId/attendance', requireAuth, async (req: AuthRequest, res) => {
+    const { action } = req.body ?? {};
+    if (!req.params.shiftId || req.params.shiftId.length > 160 || (action !== 'in' && action !== 'out')) {
+      res.status(400).json({ error: 'Provide a shift and attendance action.' });
+      return;
+    }
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'shift_attendance'
+      );
+      const recordedAt = await recordGuardAttendance(context, req.user!.uid, req.params.shiftId, action);
+      if (!recordedAt) {
+        res.status(409).json({ error: 'This attendance action is unavailable for your shift.' });
+        return;
+      }
+      res.json({ recordedAt });
+    } catch (error) {
+      respondToAttendanceError(error, res);
+    }
+  });
 
   app.get('/api/ops/organisations/:companyId/sites/:sitePk/guard-cards', requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -1355,7 +1410,10 @@ async function startServer() {
         res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid roster dates.' });
         return;
       }
-      await upsertShiftRecord(uid, shift);
+      if (!await upsertShiftRecord(uid, shift)) {
+        res.status(409).json({ error: 'This shift already has recorded guard attendance or belongs to another site.' });
+        return;
+      }
       if (guard) {
         await upsertGuardRecord(uid, guard);
       }
@@ -2052,6 +2110,16 @@ function startAlertChecks() {
   };
   void check();
   setInterval(() => void check(), 30_000).unref();
+}
+
+function respondToAttendanceError(error: unknown, res: import('express').Response) {
+  const message = error instanceof Error ? error.message : '';
+  if (message.includes('access denied') || message.includes('does not permit')) {
+    res.status(403).json({ error: 'You are not authorised to use this site roster.' });
+    return;
+  }
+  console.error('Roster attendance request failed:', error);
+  res.status(503).json({ error: 'Roster temporarily unavailable. Try again.' });
 }
 
 startServer().catch((err) => {

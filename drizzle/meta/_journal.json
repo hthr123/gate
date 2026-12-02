@@ -120,6 +120,13 @@
       "when": 1796083216000,
       "tag": "0017_dated_shift_roster",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796083217000,
+      "tag": "0018_guard_shift_attendance",
+      "breakpoints": true
     }
   ]
 }
