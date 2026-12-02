@@ -451,7 +451,7 @@ export async function createAssignedIncidentRecord(
       .limit(1);
     if (!site) throw new Error('Incident site not found or access denied.');
 
-    await tx.insert(incidents).values({
+    const [inserted] = await tx.insert(incidents).values({
       ownerUid,
       incidentId: incident.id,
       siteId: incident.siteId,
@@ -467,7 +467,22 @@ export async function createAssignedIncidentRecord(
       description: incident.description,
       resolutionNote: null,
       photoEvidence: incident.photoEvidence ?? null,
-    });
+    }).onConflictDoNothing().returning({ id: incidents.incidentId });
+
+    if (!inserted) {
+      const [existing] = await tx.select().from(incidents).where(and(
+        eq(incidents.ownerUid, ownerUid), eq(incidents.siteId, incident.siteId),
+        eq(incidents.incidentId, incident.id),
+      )).limit(1);
+      if (!existing || existing.assignedGuardName !== actorUid ||
+          existing.title !== incident.title.trim() || existing.zone !== incident.zone ||
+          existing.description !== incident.description || existing.severity !== incident.severity ||
+          existing.x !== incident.x || existing.y !== incident.y ||
+          JSON.stringify(existing.photoEvidence ?? null) !== JSON.stringify(incident.photoEvidence ?? null)) {
+        throw new Error('Incident identifier conflicts with an existing report.');
+      }
+      return; // Identical authenticated retry: do not duplicate the audit event.
+    }
 
     await tx.insert(activityLogs).values({
       ownerUid,
