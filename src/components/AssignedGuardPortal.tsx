@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { auth } from '../lib/firebase';
-import { IncidentSeverity, IncidentStatus, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
+import { IncidentSeverity, IncidentStatus, type ActivityLogEntry, type PushAlert, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
   companyId: number;
@@ -20,7 +20,7 @@ interface Props {
   onSignOut?: () => void;
   onSwitchSite?: () => void;
 }
-type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[]; shifts?: ShiftAssignment[] };
+type Workspace = { sites?: Record<string, SiteConfig>; checkpoints?: Checkpoint[]; incidents?: Incident[]; passDownLogs?: PassDownLogRecord[]; shifts?: ShiftAssignment[]; pushAlerts?: PushAlert[]; activity?: ActivityLogEntry[] };
 const makeId = () => 'INC-' + crypto.randomUUID();
 
 export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
@@ -29,6 +29,9 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [shifts, setShifts] = useState<ShiftAssignment[]>([]);
+  const [alerts, setAlerts] = useState<PushAlert[]>([]);
+  const [escalations, setEscalations] = useState<ActivityLogEntry[]>([]);
+  const [acknowledgingAlert, setAcknowledgingAlert] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState('');
   const [syncWarning, setSyncWarning] = useState('');
   const refreshSequence = useRef(0);
@@ -78,6 +81,9 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     setIncidents(workspace.incidents ?? []);
     setPassDowns(workspace.passDownLogs ?? []);
     setShifts((workspace.shifts ?? []).filter(item => item.siteId === assignedSite.siteId));
+    setAlerts((workspace.pushAlerts ?? []).filter(alert => alert.status === 'ACTIVE'));
+    setEscalations((workspace.activity ?? []).filter(event =>
+      event.type === 'ALERT' && event.id.startsWith('alert-escalation:')).slice(0, 10));
     setRefreshedAt(new Date().toISOString());
   }, [authedFetch, base, assignedSite.siteId]);
 
@@ -189,6 +195,24 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     finally { setSaving(false); }
   };
 
+  const acknowledgeAlert = async (alertId: string) => {
+    if (assignedSite.role !== 'site_supervisor' || acknowledgingAlert !== null) return;
+    setAcknowledgingAlert(alertId);
+    setError('');
+    try {
+      const response = await authedFetch(base + '/alerts/' + encodeURIComponent(alertId) + '/acknowledge', {
+        method: 'PATCH',
+      });
+      if (!response.ok) throw new Error('Unable to acknowledge this alert. Refresh the site and try again.');
+      setAlerts(current => current.filter(alert => alert.id !== alertId));
+      await refresh().catch(() => {});
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to acknowledge this alert.');
+    } finally {
+      setAcknowledgingAlert(null);
+    }
+  };
+
   const resolveIncident = async (incidentId: string) => {
     const resolutionNote = resolutionNotes[incidentId]?.trim();
     if (assignedSite.role !== 'site_supervisor' || !resolutionNote) return;
@@ -257,6 +281,39 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     </header>
     <div className="mx-auto max-w-3xl space-y-5">
       {queuedCount > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{queuedCount} incident report(s) awaiting server confirmation. Keep this device secure and do not clear browser storage.<button type="button" className="ml-2 underline" onClick={() => void flushQueue()}>Retry upload</button></div>}
+
+      {assignedSite.role === 'site_supervisor' && (
+        <section className="rounded-xl border p-4">
+          <h2 className="font-semibold">Site alerts</h2>
+          {alerts.length === 0 && <p className="text-sm text-slate-500">No active site alerts.</p>}
+          <ul className="divide-y">
+            {alerts.map(alert => (
+              <li key={alert.id} className="py-3">
+                <strong>{alert.severity} · {alert.title}</strong>
+                <p className="text-sm">{alert.message}</p>
+                <button type="button" disabled={acknowledgingAlert !== null}
+                  className="mt-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+                  onClick={() => void acknowledgeAlert(alert.id)}>
+                  {acknowledgingAlert === alert.id ? 'Saving…' : 'Acknowledge alert'}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {escalations.length > 0 && (
+            <>
+              <h3 className="mt-3 font-semibold">Recent escalations</h3>
+              <ul className="divide-y text-sm">
+                {escalations.map(event => (
+                  <li key={event.id} className="py-2">
+                    <time dateTime={event.timestamp}>{new Date(event.timestamp).toLocaleString()}</time>
+                    <p>{event.message}</p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
       {queueWarning && <p role="status" className="rounded-xl border p-3 text-sm">{queueWarning}</p>}
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
