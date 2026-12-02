@@ -80,12 +80,12 @@ export function GuardAttendance({ actorUid, base, fetch }: { actorUid: string; b
       }
       if (recorded && mounted.current) {
         setMessage('Attendance confirmed by the server.');
-        await reload();
       }
     } catch (error) {
       if (mounted.current) setMessage(error instanceof Error ? error.message : 'Attendance is still queued.');
     } finally {
       syncing.current = false;
+      if (recorded && mounted.current) void reload();
     }
   }, [actorUid, base, fetch, readQueue, reload, saveQueue]);
 
@@ -96,12 +96,13 @@ export function GuardAttendance({ actorUid, base, fetch }: { actorUid: string; b
     const retry = () => { void flush(); };
     void reload();
     retry();
-    window.addEventListener('online', retry);
+    const reconnect = () => { void reload(); retry(); };
+    window.addEventListener('online', reconnect);
     const timer = window.setInterval(retry, 30_000);
     return () => {
       mounted.current = false;
       refreshSequence.current += 1;
-      window.removeEventListener('online', retry);
+      window.removeEventListener('online', reconnect);
       window.clearInterval(timer);
     };
   }, [flush, readQueue, reload]);
