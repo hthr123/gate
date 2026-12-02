@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, LogOut, ShieldCheck } from 'lucide-react';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
+import { auth } from '../lib/firebase';
 import { IncidentSeverity, IncidentStatus, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
@@ -134,10 +135,11 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
   }, [queueKey, assignedSite.siteId]);
 
   const flushQueue = useCallback(async () => {
-    if (uploading.current || !navigator.onLine) return;
+    if (uploading.current || !navigator.onLine || auth.currentUser?.uid !== actorUid) return;
     uploading.current = true;
     try {
       for (const incident of readQueue()) {
+        if (auth.currentUser?.uid !== actorUid) return;
         const response = await authedFetch(base + '/incidents', { method: 'POST', body: JSON.stringify({ incident }) });
         if (!response.ok) throw new Error('Queued report not accepted (HTTP ' + response.status + '). Retained on this device.');
         const remaining = readQueue().filter(item => item.id !== incident.id);
@@ -148,7 +150,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       await refresh().catch(() => {});
     } catch (e) { setQueueWarning(e instanceof Error ? e.message : 'Queued reports retained for retry.'); }
     finally { uploading.current = false; }
-  }, [readQueue, authedFetch, base, queueKey, refresh]);
+  }, [actorUid, readQueue, authedFetch, base, queueKey, refresh]);
 
   useEffect(() => {
     try { setQueuedCount(readQueue().length); } catch { setQueueWarning('Local incident storage unavailable.'); }
@@ -161,7 +163,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
 
   const submitIncident = async (event: FormEvent) => {
     event.preventDefault();
-    if (!incidentTitle.trim() || !description.trim()) return;
+    if (!incidentTitle.trim() || !description.trim() || auth.currentUser?.uid !== actorUid) return;
     setSaving(true); setError(''); setNotice('');
     try {
       const incident: Incident = {
