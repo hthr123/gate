@@ -23,6 +23,7 @@ export function SecureCheckpointScannerModal({
   const [busy, setBusy] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraSupported, setCameraSupported] = useState(true);
+  const nfcScanRef = useRef<AbortController | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -38,6 +39,8 @@ export function SecureCheckpointScannerModal({
   };
 
   useEffect(() => () => {
+    nfcScanRef.current?.abort();
+    nfcScanRef.current = null;
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     streamRef.current?.getTracks().forEach((track) => track.stop());
   }, []);
@@ -108,34 +111,47 @@ export function SecureCheckpointScannerModal({
   const readNfc = async () => {
     setError('');
     const Reader = (window as Window & { NDEFReader?: new () => {
-      scan: () => Promise<void>;
-      addEventListener: (name: string, listener: (event: { message: { records: Array<{ recordType: string; data: DataView }> } }) => void, options?: { once?: boolean }) => void;
+      scan: (options: { signal: AbortSignal }) => Promise<void>;
+      addEventListener: (name: string, listener: (event: { message: { records: Array<{ recordType: string; data: DataView | null; encoding: string | null }> } }) => void, options?: { once?: boolean }) => void;
     } }).NDEFReader;
     if (!Reader) {
       setError('Web NFC is not supported in this browser. Use the QR fallback instead.');
       return;
     }
+    if (nfcScanRef.current) return;
+    const controller = new AbortController();
+    nfcScanRef.current = controller;
     setReading(true);
+
+    const finish = () => {
+      if (nfcScanRef.current !== controller) return;
+      nfcScanRef.current = null;
+      controller.abort();
+      setReading(false);
+    };
+
     try {
       const reader = new Reader();
       reader.addEventListener('reading', (event) => {
-        const record = event.message.records.find((item) => item.recordType === 'text');
-        if (!record) {
-          setError('The NFC tag has no text payload. Re-program it with the Watchpost credential.');
-          setReading(false);
-          return;
+        if (controller.signal.aborted) return;
+        try {
+          const record = event.message.records.find(item => item.recordType === 'text' && item.data);
+          if (!record?.data) throw new Error('The NFC tag has no text record.');
+          const decoded = new TextDecoder(record.encoding ?? 'utf-8', { fatal: true }).decode(record.data);
+          if (!decoded.trim()) throw new Error('The NFC tag contains an empty text record.');
+          setPayload(decoded);
+          setMethod('NFC');
+        } catch (error) {
+          setError(error instanceof Error ? error.message : 'Could not decode the NFC tag.');
+        } finally {
+          finish();
         }
-        const bytes = new Uint8Array(record.data.buffer, record.data.byteOffset, record.data.byteLength);
-        const languageLength = bytes.length > 0 ? (bytes[0] & 0x3f) : 0;
-        const decoded = new TextDecoder().decode(bytes.slice(1 + languageLength));
-        setPayload(decoded);
-        setMethod('NFC');
-        setReading(false);
       }, { once: true });
-      await reader.scan();
-    } catch (err) {
-      setReading(false);
-      setError(err instanceof Error ? err.message : 'Could not read the NFC tag. Check browser permissions and NFC settings.');
+      await reader.scan({ signal: controller.signal });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      finish();
+      setError(error instanceof Error ? error.message : 'Could not read the NFC tag. Check browser permissions and NFC settings.');
     }
   };
 
