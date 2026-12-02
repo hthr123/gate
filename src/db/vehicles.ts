@@ -47,7 +47,7 @@ export async function listGatehouseVehicleMatches(ownerUid: string, siteId: stri
 
 const maxPhotoBytes = 1024 * 1024;
 
-function decodeVehiclePhoto(value: unknown): Buffer | null {
+export function decodeVehiclePhoto(value: unknown): Buffer | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string' || value.length > Math.ceil(maxPhotoBytes / 3) * 4 ||
       !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
