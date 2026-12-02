@@ -20,6 +20,12 @@ All routes require a verified Firebase bearer token. The server obtains the owne
 - `POST /api/ops/armory/weapons` creates or updates a weapon inventory record, including registration and issue/return state. The weapon's site must belong to the authenticated user, and an issued weapon must reference a guard assigned to that same site. Serial numbers are unique within an owner's inventory. Ballistics verification cannot be self-certified through ordinary inventory updates.
 - `POST /api/ops/armory/handovers` appends an armory handover record. The record's site must belong to the authenticated user.
 
+## Critical alert escalation
+
+Set `WATCHPOST_ALERT_ESCALATION=true` on a PostgreSQL-backed deployment to enable the worker. It runs every 30 seconds and records a site activity event for each critical alert that remains active five minutes after its server-side creation. It runs in bounded batches and uses PostgreSQL row locks and a unique activity identifier to prevent duplicate events across instances. The demo flag disables the worker.
+
+Assigned site supervisors can acknowledge active alerts and see recent escalation history in their portal. The escalation event is an in-app audit record. Email, SMS and push delivery require a separate notification integration. Before pilot use, verify the worker against an isolated database with sample alerts, including concurrent workers, acknowledgement before the deadline and restart after escalation.
+
 ## Authorisation boundary
 
 These routes retain the existing per-user `owner_uid` model. They do not grant access based solely on company membership or client membership. Company-wide operational access must not be enabled until the relevant read and write paths consistently enforce company, client, site assignment and role permissions.
