@@ -138,15 +138,20 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
     if (uploading.current || !navigator.onLine || auth.currentUser?.uid !== actorUid) return;
     uploading.current = true;
     try {
+      let rejectedCount = 0;
       for (const incident of readQueue()) {
         if (auth.currentUser?.uid !== actorUid) return;
         const response = await authedFetch(base + '/incidents', { method: 'POST', body: JSON.stringify({ incident }) });
+        if ([400, 409, 413, 422].includes(response.status)) {
+          rejectedCount++;
+          continue;
+        }
         if (!response.ok) throw new Error('Queued report not accepted (HTTP ' + response.status + '). Retained on this device.');
         const remaining = readQueue().filter(item => item.id !== incident.id);
         localStorage.setItem(queueKey, JSON.stringify(remaining));
         setQueuedCount(remaining.length);
       }
-      setQueueWarning('');
+      setQueueWarning(rejectedCount ? rejectedCount + ' report(s) rejected by the server and retained on this device. Contact a supervisor.' : '');
       await refresh().catch(() => {});
     } catch (e) { setQueueWarning(e instanceof Error ? e.message : 'Queued reports retained for retry.'); }
     finally { uploading.current = false; }
