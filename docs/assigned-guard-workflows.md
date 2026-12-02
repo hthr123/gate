@@ -37,5 +37,6 @@ All routes require Firebase authentication and resolve site access server-side. 
 - This workflow records a handover and supervisor acknowledgement; it does not yet replace a full shift roster or clock-in/out process.
 - Guard names and callsigns entered into a handover are handover details, not proof of identity. The authenticated submitter is recorded separately in the audit log.
 - The current handover form does not enforce that keys/radios marked accounted for were physically inspected. Supervisors must verify them at the post.
-- Offline queueing and delayed synchronisation are not yet implemented. Submit only when connected; do not assume a failed network request was saved.
+- Incident reports are saved in browser storage, scoped by reporter, company and site. Sync requires the same signed-in reporter and a current site assignment. Reports stay queued until the server confirms receipt. Rejected reports remain on the device for supervisor follow-up.
+- Keep the portal available on the reporting device. Browser storage can be cleared and is readable by anyone with access to that browser profile. Offline handover submission and cold-start offline access still require pilot validation.
 - Live Firebase/PostgreSQL end-to-end testing and on-device pilot testing remain required before operational rollout.
