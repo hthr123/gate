@@ -157,6 +157,31 @@ function loadInitialState(): PersistedState {
   return getDefaultState();
 }
 
+function SupervisorDemoDischarge() {
+  const weapons = INITIAL_ARMORY_WEAPONS.filter(w=>w.siteId==='northgate' && w.status==='ISSUED');
+  type Discharge = {id:string;weaponId:string;officer:string;rounds:number;reason:string;location:string;at:string;before:number;after:number};
+  const [records,setRecords] = useState<Discharge[]>([]);
+  const [weaponId,setWeaponId] = useState('');
+  const [officer,setOfficer] = useState('');
+  const [rounds,setRounds] = useState('');
+  const [reason,setReason] = useState('');
+  const [location,setLocation] = useState('');
+  const selected=weapons.find(w=>w.id===weaponId);
+  const remaining=(id:string)=>Math.max(0,(weapons.find(w=>w.id===id)?.ammunitionRounds??0)-records.filter(r=>r.weaponId===id).reduce((sum,r)=>sum+r.rounds,0));
+  const count=Number(rounds);
+  const valid=!!selected && !!officer.trim() && !!reason.trim() && !!location.trim() && Number.isSafeInteger(count) && count>0 && count<=remaining(weaponId);
+  return <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Firearm discharge register</h2><p className="text-xs text-amber-300">Sample record only. For a real incident, prioritise safety and notify the control room and appropriate authorities. This demo sends no notifications.</p>
+    <label className="block text-sm">Issued firearm inventory reference<select className="block w-full rounded bg-slate-900 p-2" value={weaponId} onChange={e=>{setWeaponId(e.target.value);setRounds('')}}><option value="">Select issued firearm</option>{weapons.map(w=><option value={w.id} key={w.id}>{w.id} — {remaining(w.id)} sample rounds on record</option>)}</select></label>
+    <label className="block text-sm">Officer involved<input className="block w-full rounded bg-slate-900 p-2" value={officer} maxLength={160} onChange={e=>setOfficer(e.target.value)}/></label>
+    <label className="block text-sm">Rounds discharged<input className="block w-full rounded bg-slate-900 p-2" type="number" inputMode="numeric" min={1} max={selected?remaining(selected.id):undefined} step={1} value={rounds} onChange={e=>setRounds(e.target.value)}/></label>
+    {selected && <p className="text-sm">Recorded balance: {remaining(selected.id)} · Expected balance after discharge: {Number.isSafeInteger(count)&&count>0&&count<=remaining(selected.id)?remaining(selected.id)-count:'—'}</p>}
+    <label className="block text-sm">Incident location<input className="block w-full rounded bg-slate-900 p-2" maxLength={160} value={location} onChange={e=>setLocation(e.target.value)}/></label>
+    <label className="block text-sm">Reason and circumstances<textarea className="block w-full rounded bg-slate-900 p-2" maxLength={4000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain why the discharge occurred"/></label>
+    <button type="button" disabled={!valid} className="w-full rounded bg-red-800 p-3 disabled:opacity-40" onClick={()=>{if(!valid)return;const before=remaining(weaponId);setRecords(prev=>[{id:crypto.randomUUID(),weaponId,officer:officer.trim(),rounds:count,reason:reason.trim(),location:location.trim(),at:new Date().toISOString(),before,after:before-count},...prev]);setRounds('');setReason('');setOfficer('');setLocation('');setWeaponId('')}}>Record discharge for review</button>
+    {records.map(r=><article className="rounded-lg border border-slate-600 p-3 text-sm" key={r.id}><strong>{r.weaponId} · {r.rounds} rounds discharged</strong><p>{r.officer} · {r.location} · {new Date(r.at).toLocaleString()}</p><p>{r.reason}</p><p>Recorded balance {r.before} → expected {r.after}</p><p className="text-amber-300">Pending management review and physical ammunition reconciliation</p></article>)}
+  </section>;
+}
+
 function SupervisorDemo() {
   type Attendance = 'Unconfirmed' | 'Present' | 'Late' | 'Absent';
   type DemoTap = { id: string; guardId: string; checkpointId: string; at: string; accepted: boolean; reason: string };
@@ -168,12 +193,57 @@ function SupervisorDemo() {
   const [reports, setReports] = useState<{ text: string; photos: IncidentPhoto[] }[]>([]);
   const [demoPhotos, setDemoPhotos] = useState<IncidentPhoto[]>([]);
   const [demoPhotoBusy, setDemoPhotoBusy] = useState(false);
-  const shifts = INITIAL_SHIFTS.filter(s => s.siteId === 'northgate' && s.status === 'ACTIVE');
-  const guards = INITIAL_GUARDS.filter(g => g.siteId === 'northgate' && shifts.some(s=>s.guardId===g.id));
+  type ShiftException = { id: string; shiftId: string; guardId: string; guardName: string; kind: 'No show' | 'Early departure'; reason: string; at: string; post: string };
+  type Cover = { id: string; exceptionId: string; guardId: string; guardName: string; at: string };
+  const [exceptions, setExceptions] = useState<ShiftException[]>([]);
+  const [covers, setCovers] = useState<Cover[]>([]);
+  const [exceptionShift, setExceptionShift] = useState('');
+  const [exceptionKind, setExceptionKind] = useState<ShiftException['kind']>('No show');
+  const [exceptionReason, setExceptionReason] = useState('');
+  const [vacancy, setVacancy] = useState('');
+  const [reliefId, setReliefId] = useState('');
+  const originalShifts = INITIAL_SHIFTS.filter(s => s.siteId === 'northgate' && s.status === 'ACTIVE');
+  const reliefPool = [{id:'demo-relief-1',name:'Sample Relief Guard 01',callsign:'R-01'}, {id:'demo-relief-2',name:'Sample Relief Guard 02',callsign:'R-02'}];
+  const roster = INITIAL_GUARDS.filter(g => g.siteId === 'northgate' && originalShifts.some(s=>s.guardId===g.id));
+  const allShifts: ShiftAssignment[] = [...originalShifts];
+  for (const cover of covers) {
+    const event = exceptions.find(e=>e.id===cover.exceptionId);
+    const previous = allShifts.find(s=>s.id===event?.shiftId);
+    const relief = reliefPool.find(g=>g.id===cover.guardId);
+    if (event && previous && relief) allShifts.push({...previous, id:cover.id, guardId:relief.id, guardName:relief.name, callsign:relief.callsign});
+  }
+  const shifts = allShifts.filter(s=>!exceptions.some(e=>e.shiftId===s.id));
+  const guards = [...roster,...reliefPool].filter(g=>shifts.some(s=>s.guardId===g.id));
+  const vacant = exceptions.filter(e=>!covers.some(cover=>cover.exceptionId===e.id));
+  const availableRelief = reliefPool.filter(g=>!allShifts.some(s=>s.guardId===g.id));
+  const recordException = () => {
+    const selected = shifts.find(s=>s.id===exceptionShift);
+    if (!selected || !exceptionReason.trim()) return;
+    if (exceptionKind==='No show' ? attended(selected.guardId) || taps.some(t=>t.guardId===selected.guardId && t.accepted) : !attended(selected.guardId)) return;
+    const event: ShiftException = {id:crypto.randomUUID(),shiftId:selected.id,guardId:selected.guardId,guardName:selected.guardName,kind:exceptionKind,reason:exceptionReason.trim(),at:new Date().toISOString(),post:selected.post};
+    setExceptions(prev=>[...prev,event]);
+    setAttendance(prev=>({...prev,[selected.guardId]:'Absent'}));
+    setVacancy(event.id); setExceptionShift('');setExceptionReason('');
+  };
+  const assignCover = () => {
+    const event=vacant.find(e=>e.id===vacancy);
+    const relief=availableRelief.find(g=>g.id===reliefId);
+    if(!event || !relief) return;
+    setCovers(prev=>[...prev,{id:crypto.randomUUID(),exceptionId:event.id,guardId:relief.id,guardName:relief.name,at:new Date().toISOString()}]);
+    setAttendance(prev=>({...prev,[relief.id]:'Present'}));
+    setVacancy('');setReliefId('');
+  };
   const checkpoints = INITIAL_CHECKPOINTS.filter(c => c.siteId === 'northgate');
   // Explicit illustrative assignments, not live configuration or inferred map proximity.
   const demoRoutes: Record<string, string[]> = { 'ng-outer': ['cp-1','cp-3','cp-5','cp-6'], 'ng-inner': ['cp-2','cp-4'] };
-  const requiredFor = (guardId: string) => demoRoutes[guards.find(g=>g.id===guardId)?.routeId ?? ''] ?? [];
+  const routeFor = (guardId: string): string | null => {
+    const original = roster.find(g=>g.id===guardId);
+    if(original) return original.routeId;
+    const cover = covers.find(c=>c.guardId===guardId);
+    const event = exceptions.find(e=>e.id===cover?.exceptionId);
+    return event ? routeFor(event.guardId) : null;
+  };
+  const requiredFor = (guardId: string) => demoRoutes[routeFor(guardId) ?? ''] ?? [];
   const attended = (guardId: string) => attendance[guardId] === 'Present' || attendance[guardId] === 'Late';
   const completed = (guardId: string, checkpointId: string) => taps.some(t=>t.accepted && t.guardId===guardId && t.checkpointId===checkpointId);
   const totalRequired = guards.reduce((n,g)=>n+requiredFor(g.id).length,0);
@@ -185,8 +255,21 @@ function SupervisorDemo() {
   };
   return <main className="min-h-screen bg-slate-950 text-slate-100 p-4"><div className="mx-auto max-w-xl space-y-5">
     <header><p className="text-amber-300 text-sm font-bold">DEMO ONLY · Sample data · No live access</p><h1 className="text-2xl font-bold">Watchpost Supervisor</h1><p>{SITES.northgate?.name} · Sample night shift · 22:00–06:00</p></header>
-    <section className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-800 p-4">Rostered guards<strong className="block text-2xl">{guards.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Attendance confirmed<strong className="block text-2xl">{guards.filter(g=>attended(g.id)).length}/{guards.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Absent guards<strong className="block text-2xl">{guards.filter(g=>attendance[g.id]==='Absent').length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Individual patrol visits<strong className="block text-2xl">{totalComplete}/{totalRequired}</strong></div></section>
+    <section className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-800 p-4">Rostered guards<strong className="block text-2xl">{guards.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Attendance confirmed<strong className="block text-2xl">{guards.filter(g=>attended(g.id)).length}/{guards.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Uncovered posts<strong className="block text-2xl">{vacant.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Individual patrol visits<strong className="block text-2xl">{totalComplete}/{totalRequired}</strong></div></section>
     <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">My shift — roll call &amp; patrols</h2><p className="text-xs text-slate-300">Confirm attendance before recording sample taps. Requirements below are illustrative; each guard has a separate record.</p>{shifts.map(s=>{const required=requiredFor(s.guardId);const count=required.filter(id=>completed(s.guardId,id)).length;return <article key={s.id} className="rounded-lg border border-slate-600 p-3 space-y-2"><h3 className="font-semibold">{s.guardName} · {s.callsign}</h3><p className="text-sm text-slate-300">{s.post} · {s.window}</p><label className="block text-sm">Attendance<select className="block w-full rounded bg-slate-900 p-2" value={attendance[s.guardId]??'Unconfirmed'} onChange={e=>setAttendance(prev=>({...prev,[s.guardId]:e.target.value as Attendance}))}>{(['Unconfirmed','Present','Late','Absent'] as const).map(status=><option key={status}>{status}</option>)}</select></label>{required.length?<><p className="text-sm font-semibold">Assigned checkpoints — {count}/{required.length} completed</p><ul className="space-y-1">{required.map(id=><li key={id} className="flex justify-between gap-3 text-xs"><span>{checkpoints.find(c=>c.id===id)?.label??id}</span><span className={completed(s.guardId,id)?'text-green-300':'text-amber-300'}>{completed(s.guardId,id)?'Verified':'Pending'}</span></li>)}</ul></>:<p className="text-xs text-slate-300">Fixed post — no patrol visits required in this sample.</p>}</article>})}</section>
+    <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Shift exceptions &amp; relief guards</h2><p className="text-xs text-slate-300">Sample only. Preserve the original assignment and record any replacement separately.</p>
+      <label className="block text-sm">Affected guard<select className="block w-full rounded bg-slate-900 p-2" value={exceptionShift} onChange={e=>setExceptionShift(e.target.value)}><option value="">Select active assignment</option>{shifts.map(s=><option value={s.id} key={s.id}>{s.guardName} · {s.post}</option>)}</select></label>
+      <label className="block text-sm">Exception<select className="block w-full rounded bg-slate-900 p-2" value={exceptionKind} onChange={e=>setExceptionKind(e.target.value as ShiftException['kind'])}><option>No show</option><option>Early departure</option></select></label>
+      <label className="block text-sm">Reason (required; enter unknown if no-show reason is not known)<textarea className="block w-full rounded bg-slate-900 p-2" maxLength={1000} value={exceptionReason} onChange={e=>setExceptionReason(e.target.value)} placeholder="Illness, emergency, no contact or other reason"/></label>
+      {exceptionShift && (()=>{const s=shifts.find(s=>s.id===exceptionShift);return s && (exceptionKind==='No show'?attended(s.guardId)||taps.some(t=>t.guardId===s.guardId&&t.accepted):!attended(s.guardId))?<p className="text-xs text-amber-300">No-show requires unconfirmed attendance and no verified taps; early departure requires confirmed attendance.</p>:null})()}
+      <button type="button" className="w-full rounded bg-amber-600 p-3 disabled:opacity-40" disabled={!exceptionReason.trim() || !shifts.some(s=>s.id===exceptionShift && (exceptionKind==='No show'?!attended(s.guardId)&&!taps.some(t=>t.guardId===s.guardId&&t.accepted):attended(s.guardId)))} onClick={recordException}>Record shift exception</button>
+      <h3 className="font-semibold text-sm">Cover an uncovered post</h3>
+      <select aria-label="Uncovered post" className="w-full rounded bg-slate-900 p-2" value={vacancy} onChange={e=>setVacancy(e.target.value)}><option value="">Choose uncovered post</option>{vacant.map(e=><option key={e.id} value={e.id}>{e.post} · {e.guardName}</option>)}</select>
+      <select aria-label="Available relief guard" className="w-full rounded bg-slate-900 p-2" value={reliefId} onChange={e=>setReliefId(e.target.value)}><option value="">Choose registered sample relief guard</option>{availableRelief.map(g=><option value={g.id} key={g.id}>{g.name} · {g.callsign}</option>)}</select>
+      <button type="button" className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" disabled={!vacant.some(e=>e.id===vacancy)||!availableRelief.some(g=>g.id===reliefId)} onClick={assignCover}>Confirm relief guard arrived</button>
+      {exceptions.map(e=>{const cover=covers.find(c=>c.exceptionId===e.id);return <article key={e.id} className="rounded-lg border border-slate-600 p-3 text-sm"><strong>{e.guardName} — {e.kind}</strong><p>{e.post} · {new Date(e.at).toLocaleString()}</p><p>{e.reason}</p><p className={cover?'text-green-300':'text-amber-300'}>{cover?'Covered by '+cover.guardName+' at '+new Date(cover.at).toLocaleTimeString():'Uncovered — notify management'}</p></article>})}
+    </section>
+    <SupervisorDemoDischarge/>
     <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Simulate guard NFC tap</h2><label className="block">Guard card<select className="block w-full bg-slate-900 p-3 rounded" value={guard} onChange={e=>setGuard(e.target.value)}><option value="">Select sample guard</option>{guards.map(g=><option key={g.id} value={g.id}>{g.name} · {g.callsign}</option>)}</select></label><label className="block">Checkpoint<select className="block w-full bg-slate-900 p-3 rounded" value={checkpoint} onChange={e=>setCheckpoint(e.target.value)}><option value="">Select checkpoint</option>{checkpoints.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><button disabled={!guard || !checkpoint} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={simulateTap}>Simulate card tap</button><h3 className="text-sm font-semibold">Tap history</h3>{taps.slice(0,20).map(t=><p key={t.id} className={'rounded border border-slate-700 p-2 text-xs '+(t.accepted?'text-green-300':'text-amber-300')}>{t.at} · {guards.find(g=>g.id===t.guardId)?.name} · {checkpoints.find(c=>c.id===t.checkpointId)?.label} · {t.reason}</p>)}</section>
     <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Report sample incident</h2><textarea className="w-full bg-slate-900 rounded p-3" value={report} onChange={e=>setReport(e.target.value)} placeholder="Describe the incident"/><SupervisorIncidentPhotos photos={demoPhotos} onChange={setDemoPhotos} busy={demoPhotoBusy} onBusy={setDemoPhotoBusy}/><button disabled={demoPhotoBusy || !report.trim()} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={()=>{setReports(prev=>[{text:report.trim(),photos:demoPhotos},...prev]);setReport('');setDemoPhotos([])}}>Record demo incident</button>{reports.map((item,i)=><div key={i} className="rounded border border-slate-700 p-3"><p>{item.text}</p><div className="grid grid-cols-2 gap-2">{item.photos.map(photo=><img key={photo.id} src={photo.dataUrl} alt={photo.name} className="w-full rounded"/>)}</div></div>)}</section>
     <p className="text-sm text-slate-400">Simulation only. Records reset on reload. No real NFC, authentication, deadline monitoring or server writes.</p><a className="underline" href="/supervisor">Real supervisor sign-in</a>
