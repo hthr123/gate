@@ -194,6 +194,8 @@ function SupervisorDemo() {
   const [taps, setTaps] = useState<DemoTap[]>([]);
   const [guard, setGuard] = useState('');
   const [checkpoint, setCheckpoint] = useState('');
+  const [patrolTime, setPatrolTime] = useState('22:00');
+  const [patrolAssignments, setPatrolAssignments] = useState<Record<string, { routeId: string; start: string; end: string }>>({});
   const [report, setReport] = useState('');
   const [reportGuard,setReportGuard] = useState('');
   const [reportLocation,setReportLocation] = useState('');
@@ -246,24 +248,62 @@ function SupervisorDemo() {
   };
   const checkpoints = INITIAL_CHECKPOINTS.filter(c => c.siteId === 'northgate');
   const locations = Array.from(new Set([...SITES.northgate.zoneOptions,...checkpoints.map(c=>c.label),'Other / location not listed']));
-  // Explicit illustrative assignments, not live configuration or inferred map proximity.
-  const demoRoutes: Record<string, string[]> = { 'ng-outer': ['cp-1','cp-3','cp-5','cp-6'], 'ng-inner': ['cp-2','cp-4'] };
-  const routeFor = (guardId: string): string | null => {
-    const original = roster.find(g=>g.id===guardId);
-    if(original) return original.routeId;
-    const cover = covers.find(c=>c.guardId===guardId);
-    const event = exceptions.find(e=>e.id===cover?.exceptionId);
-    return event ? routeFor(event.guardId) : null;
+  const demoRoutes: Record<string, { name: string; checkpoints: string[] }> = {
+    'ng-outer': { name: 'Outer patrol', checkpoints: ['cp-1', 'cp-3', 'cp-5', 'cp-6'] },
+    'ng-inner': { name: 'Inner patrol', checkpoints: ['cp-2', 'cp-4'] },
   };
-  const requiredFor = (guardId: string) => demoRoutes[routeFor(guardId) ?? ''] ?? [];
+  const previousGuard = (guardId: string) => {
+    const cover = covers.find(item => item.guardId === guardId);
+    return exceptions.find(item => item.id === cover?.exceptionId)?.guardId;
+  };
+  const patrolOwner = (guardId: string): string => {
+    const previous = previousGuard(guardId);
+    return previous ? patrolOwner(previous) : guardId;
+  };
+  const assignmentFor = (guardId: string) => {
+    const owner = patrolOwner(guardId);
+    return patrolAssignments[owner] ?? {
+      routeId: roster.find(item => item.id === owner)?.routeId ?? '',
+      start: '22:00',
+      end: '06:00',
+    };
+  };
+  const updateAssignment = (guardId: string, changes: Partial<ReturnType<typeof assignmentFor>>) => {
+    const owner = patrolOwner(guardId);
+    if (taps.some(tap => tap.accepted && patrolOwner(tap.guardId) === owner)) return;
+    setPatrolAssignments(prev => ({ ...prev, [owner]: { ...assignmentFor(guardId), ...changes } }));
+  };
+  const requiredFor = (guardId: string) => demoRoutes[assignmentFor(guardId).routeId]?.checkpoints ?? [];
   const attended = (guardId: string) => attendance[guardId] === 'Present' || attendance[guardId] === 'Late';
-  const completed = (guardId: string, checkpointId: string) => taps.some(t=>t.accepted && t.guardId===guardId && t.checkpointId===checkpointId);
-  const totalRequired = guards.reduce((n,g)=>n+requiredFor(g.id).length,0);
-  const totalComplete = guards.reduce((n,g)=>n+requiredFor(g.id).filter(id=>completed(g.id,id)).length,0);
+  const completed = (guardId: string, checkpointId: string) => taps.some(tap =>
+    tap.accepted && patrolOwner(tap.guardId) === patrolOwner(guardId) && tap.checkpointId === checkpointId,
+  );
+  const nextCheckpoint = (guardId: string) => requiredFor(guardId).find(id => !completed(guardId, id));
+  // The demo runs a night shift starting at 22:00 and ending the following morning.
+  const shiftMinute = (time: string) => {
+    const [hour, minute] = time.split(':').map(Number);
+    return (hour * 60 + minute + 120) % 1440;
+  };
+  const validWindow = ({ start, end }: ReturnType<typeof assignmentFor>) =>
+    Boolean(start && end) && shiftMinute(start) < shiftMinute(end) && shiftMinute(end) <= 480;
+  const totalRequired = guards.reduce((n, g) => n + requiredFor(g.id).length, 0);
+  const totalComplete = guards.reduce((n, g) => n + requiredFor(g.id).filter(id => completed(g.id, id)).length, 0);
   const simulateTap = () => {
-    if (!guards.some(g=>g.id===guard) || !checkpoints.some(c=>c.id===checkpoint)) return;
-    const reason = !attended(guard) ? 'Attendance not confirmed' : !requiredFor(guard).includes(checkpoint) ? 'Checkpoint not assigned to this guard' : 'Verified sample tap';
-    setTaps(prev=>[{id:crypto.randomUUID(),guardId:guard,checkpointId:checkpoint,at:new Date().toLocaleTimeString(),accepted:reason==='Verified sample tap',reason},...prev]);
+    if (!patrolTime || !guards.some(g => g.id === guard) || !checkpoints.some(c => c.id === checkpoint)) return;
+    const assignment = assignmentFor(guard);
+    const minute = shiftMinute(patrolTime);
+    let reason = 'Verified sample tap';
+    if (!attended(guard)) reason = 'Attendance not confirmed';
+    else if (!requiredFor(guard).includes(checkpoint)) reason = 'Checkpoint not assigned to this guard';
+    else if (completed(guard, checkpoint)) reason = 'Duplicate checkpoint tap';
+    else if (!validWindow(assignment)) reason = 'Invalid patrol window';
+    else if (minute < shiftMinute(assignment.start)) reason = 'Patrol window has not opened';
+    else if (minute > shiftMinute(assignment.end)) reason = 'Patrol window has closed';
+    else if (nextCheckpoint(guard) !== checkpoint) reason = 'Out of sequence';
+    setTaps(prev => [{
+      id: crypto.randomUUID(), guardId: guard, checkpointId: checkpoint, at: patrolTime,
+      accepted: reason === 'Verified sample tap', reason,
+    }, ...prev]);
   };
   return <main className="min-h-screen bg-slate-950 text-slate-100 p-4"><div className="mx-auto max-w-xl space-y-5">
     <header><p className="text-amber-300 text-sm font-bold">DEMO ONLY · Sample data · No live access</p><h1 className="text-2xl font-bold">Watchpost Supervisor</h1><p>{SITES.northgate?.name} · Sample night shift · 22:00–06:00</p></header>
@@ -283,9 +323,43 @@ function SupervisorDemo() {
       {exceptions.map(e=>{const cover=covers.find(c=>c.exceptionId===e.id);return <article key={e.id} className="rounded-lg border border-slate-600 p-3 text-sm"><strong>{e.guardName} — {e.kind}</strong><p>{e.post} · {new Date(e.at).toLocaleString()}</p><p>{e.reason}</p><p className="text-xs">Prior attendance: {e.previousAttendance}{e.arrivedAt ? ' · Recorded arrival: '+new Date(e.arrivedAt).toLocaleString() : ''}</p><p className={cover?'text-green-300':'text-amber-300'}>{cover?'Covered by '+cover.guardName+' at '+new Date(cover.at).toLocaleTimeString():'Uncovered — notify management'}</p></article>})}
     </section></div>
     <div hidden={tab!=='armory'}><SupervisorDemoDischarge officers={shiftOfficers} locations={locations}/></div>
-    <div hidden={tab!=='patrols'}><section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Simulate guard NFC tap</h2><label className="block">Guard card<select className="block w-full bg-slate-900 p-3 rounded" value={guard} onChange={e=>setGuard(e.target.value)}><option value="">Select sample guard</option>{guards.map(g=><option key={g.id} value={g.id}>{g.name} · {g.callsign}</option>)}</select></label><label className="block">Checkpoint<select className="block w-full bg-slate-900 p-3 rounded" value={checkpoint} onChange={e=>setCheckpoint(e.target.value)}><option value="">Select checkpoint</option>{checkpoints.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><button disabled={!guard || !checkpoint} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={simulateTap}>Simulate card tap</button><h3 className="text-sm font-semibold">Tap history</h3>{taps.slice(0,20).map(t=><p key={t.id} className={'rounded border border-slate-700 p-2 text-xs '+(t.accepted?'text-green-300':'text-amber-300')}>{t.at} · {allShifts.find(s=>s.guardId===t.guardId)?.guardName} · {checkpoints.find(c=>c.id===t.checkpointId)?.label} · {t.reason}</p>)}</section></div>
+    <div hidden={tab!=='patrols'} className="space-y-4">
+      <section className="rounded-xl bg-slate-800 p-4 space-y-3">
+        <h2 className="font-bold">Assign patrol routes</h2>
+        <label className="block text-sm">Sample shift time
+          <input type="time" className="block w-full rounded bg-slate-900 p-2" value={patrolTime} onChange={e => setPatrolTime(e.target.value)} />
+        </label>
+        {guards.map(g => {
+          const assignment = assignmentFor(g.id);
+          const required = requiredFor(g.id);
+          const next = nextCheckpoint(g.id);
+          const locked = required.some(id => completed(g.id, id));
+          const overdue = patrolTime && validWindow(assignment) && shiftMinute(patrolTime) > shiftMinute(assignment.end);
+          return <fieldset key={g.id} className="rounded border border-slate-600 p-3 space-y-2">
+            <legend className="px-1 font-semibold">{g.name} · {g.callsign}</legend>
+            <label className="block text-sm">Route
+              <select className="block w-full rounded bg-slate-900 p-2" disabled={locked} value={assignment.routeId in demoRoutes ? assignment.routeId : ''} onChange={e => updateAssignment(g.id, { routeId: e.target.value })}>
+                <option value="">No route assigned</option>
+                {Object.entries(demoRoutes).map(([id, route]) => <option key={id} value={id}>{route.name}</option>)}
+              </select>
+            </label>
+            {required.length > 0 && <>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-sm">Starts<input type="time" className="block w-full rounded bg-slate-900 p-2" disabled={locked} value={assignment.start} onChange={e => updateAssignment(g.id, { start: e.target.value })} /></label>
+                <label className="text-sm">Due by<input type="time" className="block w-full rounded bg-slate-900 p-2" disabled={locked} value={assignment.end} onChange={e => updateAssignment(g.id, { end: e.target.value })} /></label>
+              </div>
+              {!validWindow(assignment) && <p className="text-sm text-amber-300">Set a start and later due time within the 22:00–06:00 shift.</p>}
+              <ol className="list-decimal pl-5 text-sm">
+                {required.map(id => <li key={id}>{checkpoints.find(c => c.id === id)?.label ?? id} · {completed(g.id, id) ? 'Verified' : overdue ? 'Overdue' : id === next ? 'Next' : 'Pending'}</li>)}
+              </ol>
+              {locked && <p className="text-xs text-slate-300">The schedule locks after the first verified tap.</p>}
+            </>}
+          </fieldset>;
+        })}
+      </section>
+      <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Simulate guard NFC tap</h2><label className="block">Guard card<select className="block w-full bg-slate-900 p-3 rounded" value={guard} onChange={e=>setGuard(e.target.value)}><option value="">Select sample guard</option>{guards.map(g=><option key={g.id} value={g.id}>{g.name} · {g.callsign}</option>)}</select></label><label className="block">Checkpoint<select className="block w-full bg-slate-900 p-3 rounded" value={checkpoint} onChange={e=>setCheckpoint(e.target.value)}><option value="">Select checkpoint</option>{checkpoints.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><button disabled={!patrolTime || !guards.some(g => g.id === guard) || !checkpoint} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={simulateTap}>Simulate card tap</button><h3 className="text-sm font-semibold">Tap history</h3>{taps.slice(0,20).map(t=><p key={t.id} className={'rounded border border-slate-700 p-2 text-xs '+(t.accepted?'text-green-300':'text-amber-300')}>{t.at} · {allShifts.find(s=>s.guardId===t.guardId)?.guardName} · {checkpoints.find(c=>c.id===t.checkpointId)?.label} · {t.reason}</p>)}</section></div>
     <div hidden={tab!=='incidents'}><section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Report sample incident</h2><label className="block text-sm">Guard involved (optional)<select className="block w-full rounded bg-slate-900 p-2" value={reportGuard} onChange={e=>setReportGuard(e.target.value)}><option value="">No guard involved / not known</option>{shiftOfficers.map(g=><option key={g.id} value={g.id}>{g.name} · {g.callsign}{g.departed?" (left shift)":""}</option>)}</select></label><label className="block text-sm">Incident location<select className="block w-full rounded bg-slate-900 p-2" value={reportLocation} onChange={e=>setReportLocation(e.target.value)}><option value="">Select site location</option>{locations.map(item=><option key={item}>{item}</option>)}</select></label><textarea className="w-full bg-slate-900 rounded p-3" value={report} onChange={e=>setReport(e.target.value)} placeholder="Describe the incident"/><SupervisorIncidentPhotos photos={demoPhotos} onChange={setDemoPhotos} busy={demoPhotoBusy} onBusy={setDemoPhotoBusy}/><button disabled={demoPhotoBusy || !report.trim() || !locations.includes(reportLocation) || (!!reportGuard && !shiftOfficers.some(g=>g.id===reportGuard))} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={()=>{setReports(prev=>[{text:report.trim(),location:reportLocation,guardId:reportGuard||undefined,guardName:shiftOfficers.find(g=>g.id===reportGuard)?.name,photos:demoPhotos},...prev]);setReport('');setReportGuard('');setReportLocation('');setDemoPhotos([])}}>Record demo incident</button>{reports.map((item,i)=><div key={i} className="rounded border border-slate-700 p-3"><p className="font-semibold">{item.location}</p><p>{item.text}</p>{item.guardName && <p className="text-xs text-slate-300">Guard involved: {item.guardName}</p>}<div className="grid grid-cols-2 gap-2">{item.photos.map(photo=><img key={photo.id} src={photo.dataUrl} alt={photo.name} className="w-full rounded"/>)}</div></div>)}</section></div>
-    <p className="text-sm text-slate-400">Simulation only. Records reset on reload. No real NFC, authentication, deadline monitoring or server writes.</p><a className="underline" href="/supervisor">Real supervisor sign-in</a>
+    <p className="text-sm text-slate-400">Simulation only. Records reset on reload. Patrol deadlines use the sample shift time. NFC taps are simulated.</p><a className="underline" href="/supervisor">Real supervisor sign-in</a>
   </div></main>;
 }
 
