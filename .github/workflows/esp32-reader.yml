@@ -1,0 +1,27 @@
+name: ESP32 reader build
+on:
+  pull_request:
+    branches: [main]
+    paths: ['firmware/watchpost_reader/**', '.github/workflows/esp32-reader.yml']
+  push:
+    branches: ["phase-1/**", main]
+    paths: ['firmware/watchpost_reader/**', '.github/workflows/esp32-reader.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 board support
+        env:
+          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.0
+      - name: Compile with the example configuration
+        run: |
+          cp firmware/watchpost_reader/reader_config.example.h firmware/watchpost_reader/reader_config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/watchpost_reader
