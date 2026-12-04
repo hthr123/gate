@@ -709,7 +709,7 @@ async function startServer() {
   app.post('/api/reader/taps', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      const outcome = await recordReaderTap(req.get('X-Reader-Key'), req.body?.cardKey, req.body?.eventId);
+      const outcome = await recordReaderTap(req.get('X-Reader-Key'), req.body?.cardKey, req.body?.eventId, req.body?.capturedAt);
       switch (outcome.result) {
         case 'invalid': res.status(400).json({ error: 'Invalid reader tap.' }); return;
         case 'denied': res.status(403).json({ error: 'Reader or card is not authorised.' }); return;

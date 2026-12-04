@@ -217,6 +217,17 @@ try {
   assert.deepEqual(await listActivePatrolVisits(ownerUid, otherSiteId, visitNow), []);
   assert.deepEqual(await listActivePatrolVisits(otherUid, siteId, visitNow), []);
 
+  const bufferedAt = new Date(Date.now() - 600_000).toISOString();
+  const bufferedId = randomUUID();
+  const buffered = await recordReaderTap(reader, card, bufferedId, bufferedAt);
+  assert.deepEqual(buffered, { result: 'recorded', scannedAt: bufferedAt });
+  assert.deepEqual(await recordReaderTap(reader, card, bufferedId, bufferedAt), buffered);
+  assert.equal((await recordReaderTap(reader, card, randomUUID(), '2020-01-01T00:00:00.000Z')).result, 'invalid');
+  assert.equal((await recordReaderTap(reader, card, randomUUID(), new Date(Date.now() + 120_000).toISOString())).result, 'invalid');
+  const [afterBuffered] = await db.select().from(checkpoints)
+    .where(and(eq(checkpoints.ownerUid, ownerUid), eq(checkpoints.checkpointId, checkpointId)));
+  assert.ok(afterBuffered.lastVerifiedScanAt && afterBuffered.lastVerifiedScanAt > new Date(bufferedAt));
+
   const replacement = await issueCheckpointReader(targetSite.pk, ownerUid, siteId, checkpointId);
   assert.ok(replacement);
   assert.equal((await recordReaderTap(reader, card, randomUUID())).result, 'denied');

@@ -49,10 +49,20 @@ export async function issueCheckpointReader(
   return secret;
 }
 
-export async function recordReaderTap(readerKey: unknown, cardKey: unknown, eventId: unknown) {
+export async function recordReaderTap(readerKey: unknown, cardKey: unknown, eventId: unknown, capturedAt?: unknown) {
   if (!validToken(readerKey) || !validToken(cardKey) || typeof eventId !== 'string' ||
       !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(eventId)) {
     return { result: 'invalid' } as const;
+  }
+  let capturedTime: number | undefined;
+  if (capturedAt !== undefined) {
+    if (typeof capturedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(capturedAt)) {
+      return { result: 'invalid' } as const;
+    }
+    capturedTime = Date.parse(capturedAt);
+    if (!Number.isFinite(capturedTime) || new Date(capturedTime).toISOString() !== capturedAt) {
+      return { result: 'invalid' } as const;
+    }
   }
   return db.transaction(async tx => {
     const [reader] = await tx.select({
@@ -77,26 +87,35 @@ export async function recordReaderTap(readerKey: unknown, cardKey: unknown, even
       .limit(1).for('update', { of: siteAssignments });
     if (!assignment) return { result: 'denied' } as const;
 
-    const scannedAt = new Date();
+    const receivedAt = new Date();
     const logId = 'reader-tap:' + reader.id + ':' + eventId.toLowerCase();
-    const [recorded] = await tx.insert(activityLogs).values({
+    const [existing] = await tx.select({ actorUid: activityLogs.actorUid, timestamp: activityLogs.timestamp })
+      .from(activityLogs).where(and(eq(activityLogs.ownerUid, reader.ownerUid), eq(activityLogs.logId, logId))).limit(1);
+    if (existing) {
+      if (existing.actorUid !== assignment.userUid) return { result: 'conflict' } as const;
+      return { result: 'recorded', scannedAt: existing.timestamp } as const;
+    }
+
+    const now = receivedAt.getTime();
+    if (capturedTime !== undefined && (capturedTime < now - 86_400_000 || capturedTime > now + 60_000)) {
+      return { result: 'invalid' } as const;
+    }
+    const scannedAt = new Date(Math.min(capturedTime ?? now, now));
+    await tx.insert(activityLogs).values({
       ownerUid: reader.ownerUid, actorUid: assignment.userUid, logId, siteId: reader.siteId,
       timestamp: scannedAt.toISOString(), verifiedCheckpointId: reader.checkpointId,
       guardName: assignment.userUid,
       callsign: assignment.userUid.slice(0, 12), type: 'CHECKPOINT',
-      message: 'Checkpoint ' + reader.checkpointId + ' scanned via NFC card reader.',
-    }).onConflictDoNothing({ target: [activityLogs.ownerUid, activityLogs.logId] })
-      .returning({ logId: activityLogs.logId });
-    if (!recorded) {
-      const [existing] = await tx.select({ actorUid: activityLogs.actorUid, timestamp: activityLogs.timestamp })
-        .from(activityLogs).where(and(eq(activityLogs.ownerUid, reader.ownerUid), eq(activityLogs.logId, logId))).limit(1);
-      if (existing?.actorUid !== assignment.userUid) return { result: 'conflict' } as const;
-      return { result: 'recorded', scannedAt: existing.timestamp } as const;
-    }
+      message: 'Checkpoint ' + reader.checkpointId + ' scanned via NFC card reader.' +
+        (capturedTime === undefined ? '' : ' Reader-reported scan time. Received ' + receivedAt.toISOString() + '.'),
+    });
     await tx.update(checkpoints).set({
-      lastScannedSecAgo: 0, lastVerifiedScanAt: scannedAt, status: 'VERIFIED',
-      lastGuardName: assignment.userUid, updatedAt: scannedAt,
-    }).where(eq(checkpoints.pk, reader.pk));
+      lastScannedSecAgo: Math.floor((now - scannedAt.getTime()) / 1000),
+      lastVerifiedScanAt: scannedAt, status: 'VERIFIED',
+      lastGuardName: assignment.userUid, updatedAt: receivedAt,
+    }).where(and(eq(checkpoints.pk, reader.pk),
+      or(isNull(checkpoints.lastVerifiedScanAt),
+        sql`${checkpoints.lastVerifiedScanAt} <= ${scannedAt.toISOString()}::timestamptz`)));
     return { result: 'recorded', scannedAt: scannedAt.toISOString() } as const;
   });
 }
