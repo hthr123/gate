@@ -202,13 +202,15 @@ export function CloudSyncStatusModal({
 
         {/* Footer */}
         <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 text-xs">
-          <button
-            type="button"
-            onClick={onResetToDefaults}
-            className="text-slate-400 hover:text-red-600 transition-colors"
-          >
-            Reset to Seed Data
-          </button>
+          {!authUser && (
+            <button
+              type="button"
+              onClick={onResetToDefaults}
+              className="text-slate-400 hover:text-red-600 transition-colors"
+            >
+              Reset to Seed Data
+            </button>
+          )}
 
           <div className="flex items-center gap-2">
             <button

@@ -1,5 +1,6 @@
 import { defineConfig } from 'drizzle-kit';
 import * as dotenv from 'dotenv';
+import { postgresPort } from './postgres-port.ts';
 
 dotenv.config();
 
@@ -28,6 +29,7 @@ export default defineConfig({
   schemaFilter: ['public'],
   dbCredentials: {
     host: sqlHost,
+    port: postgresPort(),
     user,
     password,
     database: sqlDbName,

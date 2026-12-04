@@ -1,14 +1,58 @@
+import {
+  assignOwnedSiteToClient,
+  createClientForCompany,
+  createCompanyForUser,
+  listClientsForCompany,
+  listCompaniesForUser,
+  listCurrenciesForCompany,
+  updateCompanyCurrencies,
+  listSitesForCompany,
+  listSiteAssignmentsForCompany,
+  listSiteAssignmentEventsForCompany,
+  assignUserToCompanySite,
+  revokeCompanySiteAssignment,
+  listCompanyMembers,
+  listCompanyMembershipEvents,
+  assignUserToCompany,
+  assertCompanyRoleAssignmentAllowed,
+  revokeCompanyMembership,
+} from './src/db/organisations.ts';
 import 'dotenv/config';
+import { createPool } from './src/db/index.ts';
+import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from './src/db/shift-attendance.ts';
+import { listActivePatrolVisits } from './src/db/patrol-progress.ts';
+import { recordOverduePatrolCheckpoints } from './src/db/patrol-deadlines.ts';
+import { recordRosterNoShows } from './src/db/roster-no-shows.ts';
+import { recordOverdueCriticalAlerts } from './src/db/alert-escalation.ts';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
+import { findRecentPilotGuardAccount, getOrCreateUser } from './src/db/users.ts';
+import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
+import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
+import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
+import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
   bootstrapWorkspaceForUser,
   insertActivityLogRecord,
   insertIncidentRecord,
   loadWorkspaceForUser,
+  loadWorkspaceForAssignedSite,
+  recordAssignedCheckpointScan,
+  createAssignedIncidentRecord,
+  resolveAssignedIncident,
+  setAssignedSensorArmed,
+  acknowledgeAssignedAlert,
+  checkInAssignedVisitor,
+  checkOutAssignedVisitor,
+  listAssignedGatehouseVisitors,
+  createAssignedPassDown,
+  acknowledgeAssignedPassDown,
+  appendAssignedActivity,
+  updateAssignedGuardTelemetry,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
   upsertCheckpointRecord,
@@ -16,7 +60,12 @@ import {
   upsertPushAlertRecord,
   upsertSensorRecord,
   upsertShiftRecord,
+  shiftSchedule,
   upsertSiteRecord,
+  upsertVisitorRecord,
+  upsertPassDownLogRecord,
+  upsertArmoryWeaponRecord,
+  insertArmoryHandoverRecord,
   type WorkspacePayload,
 } from './src/db/operations.ts';
 import type {
@@ -30,6 +79,10 @@ import type {
   SensorNode,
   ShiftAssignment,
   SiteConfig,
+  VisitorRecord,
+  PassDownLogRecord,
+  ArmoryWeaponRecord,
+  ArmoryHandoverLog,
 } from './src/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +120,1095 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+
+  app.get('/api/ready', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (process.env.VITE_DEMO_MODE === 'true') {
+      res.json({ ok: true });
+      return;
+    }
+    try {
+      await createPool().query(`
+        SELECT sh.clocked_in_at, l.verified_checkpoint_id, u.verified_google_sign_in_at
+        FROM shifts sh CROSS JOIN activity_logs l CROSS JOIN users u LIMIT 0
+      `);
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
+
+  // Company onboarding and tenant discovery. Identity is always taken from the verified token.
+  app.get('/api/organisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companies = await listCompaniesForUser(req.user!.uid);
+      res.json({ companies });
+    } catch (error) {
+      console.error('GET /api/organisations error:', error);
+      res.status(500).json({ error: 'Unable to load organisations.' });
+    }
+  });
+
+  app.post('/api/organisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { name, legalName, registrationNumber, defaultCurrency, supportedCurrencies } = req.body ?? {};
+      if (
+        typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
+        (legalName != null && (typeof legalName !== 'string' || legalName.length > 200)) ||
+        (registrationNumber != null && (typeof registrationNumber !== 'string' || registrationNumber.length > 100)) ||
+        (defaultCurrency != null && (typeof defaultCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(defaultCurrency))),
+        (supportedCurrencies != null && (!Array.isArray(supportedCurrencies) || supportedCurrencies.length === 0 || supportedCurrencies.length > 20 || supportedCurrencies.some((code: unknown) => typeof code !== 'string' || !/^[A-Za-z]{3}$/.test(code))))
+      ) {
+        res.status(400).json({ error: 'Invalid organisation details.' });
+        return;
+      }
+
+      const company = await createCompanyForUser(req.user!.uid, {
+        name,
+        legalName,
+        registrationNumber,
+        defaultCurrency,
+        supportedCurrencies,
+      });
+      res.status(201).json({ company });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('duplicate key')) {
+        res.status(409).json({ error: 'An organisation with those registration details already exists.' });
+        return;
+      }
+      console.error('POST /api/organisations error:', error);
+      res.status(400).json({ error: 'Unable to create organisation with the supplied details.' });
+    }
+  });
+
+
+  // Company team administration: existing verified Watchpost accounts only.
+  app.get('/api/organisations/:companyId/members', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) { res.status(400).json({ error: 'Invalid organisation ID.' }); return; }
+      const members = await listCompanyMembers(req.user!.uid, companyId);
+      res.json({ members });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to manage company memberships.' }); return; }
+      console.error('GET company members error:', error);
+      res.status(500).json({ error: 'Unable to load company members.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/membership-events', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) { res.status(400).json({ error: 'Invalid organisation ID.' }); return; }
+      const events = await listCompanyMembershipEvents(req.user!.uid, companyId);
+      res.json({ events });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to view company membership history.' }); return; }
+      console.error('GET company membership events error:', error);
+      res.status(500).json({ error: 'Unable to load company membership history.' });
+    }
+  });
+
+  app.post('/api/organisations/:companyId/members', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const role = req.body?.role;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !email || email.length > 254 ||
+          !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+          !['system_admin','operations_manager','area_manager','hr_officer','finance_officer'].includes(role)) {
+        res.status(400).json({ error: 'Provide a valid existing user email and company role.' }); return;
+      }
+      // Authorize before email lookup so account existence cannot be probed by non-admins.
+      await assertCompanyRoleAssignmentAllowed(req.user!.uid, companyId, role);
+      const firebaseUser = await adminAuth.getUserByEmail(email);
+      if (!firebaseUser.emailVerified) { res.status(400).json({ error: 'The user must verify their email before being added.' }); return; }
+      await getOrCreateUser(firebaseUser.uid, firebaseUser.email || email, firebaseUser.displayName || null);
+      const membership = await assignUserToCompany(req.user!.uid, companyId, firebaseUser.uid, role);
+      res.status(201).json({ membership });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to assign this company role.' }); return; }
+      if (message.includes('not found') || (error as { code?: string })?.code === 'auth/user-not-found') { res.status(404).json({ error: 'No verified Watchpost account was found for that email.' }); return; }
+      console.error('POST company member error:', error);
+      res.status(400).json({ error: 'Unable to add company member.' });
+    }
+  });
+
+  app.delete('/api/organisations/:companyId/members/:membershipId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), membershipId = Number(req.params.membershipId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(membershipId) || membershipId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or membership ID.' }); return;
+      }
+      await revokeCompanyMembership(req.user!.uid, companyId, membershipId);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission') || message.includes('owner') || message.includes('own') || message.includes('last active')) {
+        res.status(403).json({ error: message }); return;
+      }
+      if (message.includes('not found')) { res.status(404).json({ error: 'Company membership not found.' }); return; }
+      console.error('DELETE company member error:', error);
+      res.status(400).json({ error: 'Unable to revoke company membership.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/sites', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const sites = await listSitesForCompany(req.user!.uid, companyId);
+      res.json({ sites });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have access')) {
+        res.status(403).json({ error: 'You do not have access to this organisation.' });
+        return;
+      }
+      console.error('GET /api/organisations/:companyId/sites error:', error);
+      res.status(500).json({ error: 'Unable to load company sites.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/currencies', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const currencies = await listCurrenciesForCompany(req.user!.uid, companyId);
+      res.json({ currencies });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have access')) {
+        res.status(403).json({ error: 'You do not have access to this organisation.' });
+        return;
+      }
+      console.error('GET /api/organisations/:companyId/currencies error:', error);
+      res.status(500).json({ error: 'Unable to load company currencies.' });
+    }
+  });
+
+  app.put('/api/organisations/:companyId/currencies', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const { currencies, defaultCurrency } = req.body ?? {};
+      if (
+        !Number.isSafeInteger(companyId) || companyId <= 0 ||
+        !Array.isArray(currencies) || currencies.length === 0 || currencies.length > 20 ||
+        currencies.some((code: unknown) => typeof code !== 'string' || !/^[A-Za-z]{3}$/.test(code)) ||
+        typeof defaultCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(defaultCurrency)
+      ) {
+        res.status(400).json({ error: 'Invalid currency configuration.' });
+        return;
+      }
+      const updated = await updateCompanyCurrencies(req.user!.uid, companyId, currencies, defaultCurrency);
+      res.json({ currencies: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have permission')) {
+        res.status(403).json({ error: 'You do not have permission to manage company currencies.' });
+        return;
+      }
+      if (message.includes('do not have access')) {
+        res.status(403).json({ error: 'You do not have access to this organisation.' });
+        return;
+      }
+      console.error('PUT /api/organisations/:companyId/currencies error:', error);
+      res.status(400).json({ error: 'Unable to update company currencies.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/clients', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const clients = await listClientsForCompany(req.user!.uid, companyId);
+      res.json({ clients });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have access')) {
+        res.status(403).json({ error: 'You do not have access to this organisation.' });
+        return;
+      }
+      console.error('GET /api/organisations/:companyId/clients error:', error);
+      res.status(500).json({ error: 'Unable to load clients.' });
+    }
+  });
+
+  app.post('/api/organisations/:companyId/clients', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const { name, legalName, contactEmail, contactPhone } = req.body ?? {};
+      if (
+        !Number.isSafeInteger(companyId) || companyId <= 0 ||
+        typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
+        (legalName != null && (typeof legalName !== 'string' || legalName.length > 200)) ||
+        (contactEmail != null && (typeof contactEmail !== 'string' || contactEmail.length > 254)) ||
+        (contactPhone != null && (typeof contactPhone !== 'string' || contactPhone.length > 40))
+      ) {
+        res.status(400).json({ error: 'Invalid client details.' });
+        return;
+      }
+      const client = await createClientForCompany(req.user!.uid, companyId, {
+        name,
+        legalName,
+        contactEmail,
+        contactPhone,
+      });
+      res.status(201).json({ client });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('do not have permission')) {
+        res.status(403).json({ error: 'You do not have permission to manage clients for this organisation.' });
+        return;
+      }
+      console.error('POST /api/organisations/:companyId/clients error:', error);
+      res.status(400).json({ error: 'Unable to create client with the supplied details.' });
+    }
+  });
+
+
+  app.put('/api/organisations/:companyId/clients/:clientId/sites/:siteId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const clientId = Number(req.params.clientId);
+      const siteId = req.params.siteId;
+      const site = await assignOwnedSiteToClient(req.user!.uid, companyId, clientId, siteId);
+      res.json({ site });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission') || message.includes('not owned')) {
+        res.status(403).json({ error: 'You are not authorised to assign this site.' });
+        return;
+      }
+      if (message.includes('not found')) {
+        res.status(404).json({ error: 'Site or client not found.' });
+        return;
+      }
+      console.error('PUT /api/organisations/:companyId/clients/:clientId/sites/:siteId error:', error);
+      res.status(400).json({ error: 'Unable to assign site.' });
+    }
+  });
+
+  // Site assignment administration. Assignments are metadata only until operational
+  // routes are migrated to site-owner-aware authorization; this does not grant workspace access.
+  app.get('/api/organisations/:companyId/site-assignments', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const assignments = await listSiteAssignmentsForCompany(req.user!.uid, companyId);
+      res.json({ assignments, operationalAccessEnabled: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to manage site assignments.' });
+        return;
+      }
+      console.error('GET site assignments error:', error);
+      res.status(500).json({ error: 'Unable to load site assignments.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/site-assignment-events', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const events = await listSiteAssignmentEventsForCompany(req.user!.uid, companyId);
+      res.json({ events, operationalAccessEnabled: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to view site assignment history.' });
+        return;
+      }
+      console.error('GET site assignment events error:', error);
+      res.status(500).json({ error: 'Unable to load site assignment history.' });
+    }
+  });
+
+  app.post('/api/organisations/:companyId/sites/:sitePk/assignments', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const role = req.body?.role;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          !['site_supervisor', 'guard', 'gatehouse_operator'].includes(role)) {
+        res.status(400).json({ error: 'Provide a valid user email and site role.' });
+        return;
+      }
+
+      // Authorize before looking up the account.
+      await listSiteAssignmentsForCompany(req.user!.uid, companyId);
+      let targetUid: string;
+      if (process.env.WATCHPOST_PILOT_ACCOUNT_DIRECTORY === 'true' &&
+          process.env.RAILWAY_ENVIRONMENT_NAME === 'pilot') {
+        const uid = await findRecentPilotGuardAccount(email);
+        if (!uid) {
+          res.status(404).json({ error: 'Ask the test account to sign in with Google within the last 15 minutes, then try again.' });
+          return;
+        }
+        targetUid = uid;
+      } else {
+        const firebaseUser = await adminAuth.getUserByEmail(email);
+        if (!firebaseUser.emailVerified) {
+          res.status(400).json({ error: 'The user must verify their email before being assigned.' });
+          return;
+        }
+        targetUid = firebaseUser.uid;
+        await getOrCreateUser(targetUid, firebaseUser.email || email, firebaseUser.displayName || null);
+      }
+      const assignment = await assignUserToCompanySite(
+        req.user!.uid,
+        companyId,
+        sitePk,
+        targetUid,
+        role
+      );
+      res.status(201).json({ assignment, operationalAccessEnabled: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to assign users for this organisation.' });
+        return;
+      }
+      if (message.includes('not found')) {
+        res.status(404).json({ error: 'User or site was not found.' });
+        return;
+      }
+      if ((error as { code?: string })?.code === 'auth/user-not-found') {
+        res.status(404).json({ error: 'No Watchpost account exists for that email.' });
+        return;
+      }
+      console.error('POST site assignment error:', error);
+      res.status(400).json({ error: 'Unable to create site assignment.' });
+    }
+  });
+
+  app.delete('/api/organisations/:companyId/site-assignments/:assignmentId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const assignmentId = Number(req.params.assignmentId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(assignmentId) || assignmentId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or assignment ID.' });
+        return;
+      }
+      await revokeCompanySiteAssignment(req.user!.uid, companyId, assignmentId);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to revoke site assignments.' });
+        return;
+      }
+      if (message.includes('not found')) {
+        res.status(404).json({ error: 'Site assignment not found.' });
+        return;
+      }
+      console.error('DELETE site assignment error:', error);
+      res.status(400).json({ error: 'Unable to revoke site assignment.' });
+    }
+  });
+
   // Load persisted Cloud SQL workspace for the authenticated user
+  // Assigned-site directory only. This does not grant access to operational records.
+  app.get('/api/ops/assigned-sites', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const sites = await listAssignedSitesForUser(req.user!.uid);
+      res.json({ sites, operationalAccessEnabled: true });
+    } catch (error) {
+      console.error('GET /api/ops/assigned-sites error:', error);
+      res.status(500).json({ error: 'Unable to load assigned sites.' });
+    }
+  });
+
+
+  // Assigned users receive a single, exact site workspace. The site owner UID
+  // is resolved server-side; callers cannot choose an owner or arbitrary siteId.
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/workspace', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or site ID.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'view_site_workspace'
+      );
+      if (context.role === 'gatehouse_operator') {
+        res.status(403).json({ error: 'Gatehouse operators do not have access to the patrol workspace.' });
+        return;
+      }
+      const workspace = await loadWorkspaceForAssignedSite(
+        context.ownerUid, context.siteId, context.role
+      );
+      if (!workspace) {
+        res.status(404).json({ error: 'Assigned site workspace was not found.' });
+        return;
+      }
+      res.json({
+        empty: false,
+        workspace,
+        patrolVisits: context.role === 'site_supervisor'
+          ? await listActivePatrolVisits(context.ownerUid, context.siteId) : [],
+        site: {
+          sitePk: context.sitePk,
+          siteId: context.siteId,
+          companyId: context.companyId,
+          clientId: context.clientId,
+          role: context.role,
+        },
+        operationalAccessEnabled: true,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to access this site workspace.' });
+        return;
+      }
+      console.error('GET assigned site workspace error:', error);
+      res.status(500).json({ error: 'Unable to load assigned site workspace.' });
+    }
+  });
+
+
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/my-roster', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'shift_attendance'
+      );
+      res.set('Cache-Control', 'no-store').json({ shifts: await listMyRosterShifts(context, req.user!.uid) });
+    } catch (error) {
+      respondToAttendanceError(error, res);
+    }
+  });
+
+  app.put('/api/ops/organisations/:companyId/sites/:sitePk/roster/:shiftId/guard', requireAuth, async (req: AuthRequest, res) => {
+    const { guardUid } = req.body ?? {};
+    if (!req.params.shiftId || req.params.shiftId.length > 160 ||
+        typeof guardUid !== 'string' || !guardUid || guardUid.length > 128) {
+      res.status(400).json({ error: 'Provide a shift and an assigned guard.' });
+      return;
+    }
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'shift_manage'
+      );
+      if (!await linkRosterGuard(context, req.params.shiftId, guardUid)) {
+        res.status(409).json({ error: 'Select a dated scheduled shift and an active guard at this site.' });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      respondToAttendanceError(error, res);
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/roster/:shiftId/attendance', requireAuth, async (req: AuthRequest, res) => {
+    const { action, occurredAt } = req.body ?? {};
+    if (!req.params.shiftId || req.params.shiftId.length > 160 || (action !== 'in' && action !== 'out')) {
+      res.status(400).json({ error: 'Provide a shift and attendance action.' });
+      return;
+    }
+    let clientTime: Date | undefined;
+    if (occurredAt !== undefined) {
+      if (typeof occurredAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(occurredAt)) {
+        res.status(400).json({ error: 'Invalid attendance time.' });
+        return;
+      }
+      clientTime = new Date(occurredAt);
+      if (!Number.isFinite(clientTime.getTime()) || clientTime.toISOString() !== occurredAt) {
+        res.status(400).json({ error: 'Invalid attendance time.' });
+        return;
+      }
+    }
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'shift_attendance'
+      );
+      const recordedAt = await recordGuardAttendance(context, req.user!.uid, req.params.shiftId, action, new Date(), clientTime);
+      if (!recordedAt) {
+        res.status(409).json({ error: 'This attendance action is unavailable for your shift.' });
+        return;
+      }
+      res.json({ recordedAt });
+    } catch (error) {
+      respondToAttendanceError(error, res);
+    }
+  });
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/guard-cards', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'checkpoint_configure'
+      );
+      res.set('Cache-Control', 'no-store').json({ guards: await listCardEligibleGuards(context.sitePk) });
+    } catch {
+      res.status(403).json({ error: 'Unable to load guard assignments at this site.' });
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/guard-cards', requireAuth, async (req: AuthRequest, res) => {
+    const guardUid = req.body?.guardUid;
+    if (typeof guardUid !== 'string' || !guardUid.trim() || guardUid.length > 128) {
+      res.status(400).json({ error: 'Select an active guard at this site.' });
+      return;
+    }
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'checkpoint_configure'
+      );
+      const cardKey = await issueGuardCard(context.sitePk, guardUid);
+      if (!cardKey) { res.status(404).json({ error: 'Active guard assignment not found.' }); return; }
+      res.set('Cache-Control', 'no-store').status(201).json({ cardKey });
+    } catch {
+      res.status(403).json({ error: 'Unable to issue a guard card at this site.' });
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/reader', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'checkpoint_configure'
+      );
+      const readerKey = await issueCheckpointReader(
+        context.sitePk, context.ownerUid, context.siteId, String(req.params.checkpointId)
+      );
+      if (!readerKey) { res.status(404).json({ error: 'Checkpoint not found at this site.' }); return; }
+      res.set('Cache-Control', 'no-store').status(201).json({ readerKey });
+    } catch {
+      res.status(403).json({ error: 'Unable to provision a checkpoint reader at this site.' });
+    }
+  });
+
+  app.post('/api/reader/taps', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const outcome = await recordReaderTap(req.get('X-Reader-Key'), req.body?.cardKey, req.body?.eventId, req.body?.capturedAt);
+      switch (outcome.result) {
+        case 'invalid': res.status(400).json({ error: 'Invalid reader tap.' }); return;
+        case 'denied': res.status(403).json({ error: 'Reader or card is not authorised.' }); return;
+        case 'conflict': res.status(409).json({ error: 'Tap identifier already used.' }); return;
+        case 'recorded': res.json({ ok: true, scannedAt: outcome.scannedAt }); return;
+      }
+    } catch {
+      res.status(503).json({ error: 'Unable to record tap. Retry with the same event ID.' });
+    }
+  });
+
+  // Supervisors rotate a high-entropy per-checkpoint secret. The raw secret is
+  // returned once for programming an NFC tag or QR label; only its SHA-256 hash is stored.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/credential', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const checkpointId = String(req.params.checkpointId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !checkpointId.trim() || checkpointId.length > 160) {
+        res.status(400).json({ error: 'Invalid site or checkpoint identifier.' }); return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'checkpoint_configure'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may provision checkpoint tags.' }); return;
+      }
+      const result = await rotateCheckpointCredential(
+        context.ownerUid, req.user!.uid, context.siteId, checkpointId
+      );
+      res.status(201).json({
+        credential: result.credential,
+        createdAt: result.createdAt.toISOString(),
+        warning: 'Copy this credential into the NFC tag or QR label now. It cannot be retrieved again.',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to provision checkpoints at this site.' }); return;
+      }
+      if (message.includes('Checkpoint not found')) {
+        res.status(404).json({ error: 'Checkpoint not found at this site.' }); return;
+      }
+      console.error('POST checkpoint credential error:', error);
+      res.status(400).json({ error: 'Unable to provision checkpoint credential.' });
+    }
+  });
+
+  // Assigned guards and supervisors can record a scan against an existing
+  // checkpoint. The checkpoint configuration itself is never accepted here.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/checkpoints/:checkpointId/scan', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const checkpointId = String(req.params.checkpointId || '');
+      const credential = req.body?.credential;
+      const method = req.body?.method;
+      const { scanId, scannedAt } = req.body ?? {};
+      let replay: { id: string; occurredAt: Date } | undefined;
+      if (scanId !== undefined || scannedAt !== undefined) {
+        const now = Date.now();
+        const time = typeof scannedAt === 'string' ? Date.parse(scannedAt) : NaN;
+        if (typeof scanId !== 'string' ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scanId) ||
+            !Number.isFinite(time) || time < now - 86_400_000 || time > now + 60_000) {
+          res.status(400).json({ error: 'Queued scans must have a valid ID and a scan time within the last 24 hours.' });
+          return;
+        }
+        replay = { id: scanId.toLowerCase(), occurredAt: new Date(Math.min(time, now)) };
+      }
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !checkpointId.trim() || checkpointId.length > 160 ||
+          typeof credential !== 'string' || credential.length > 128 ||
+          !['NFC', 'QR'].includes(method)) {
+        res.status(400).json({ error: 'Provide a valid checkpoint credential and NFC or QR scan method.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'checkpoint_scan'
+      );
+      const credentialValid = await verifyCheckpointCredential(
+        context.ownerUid, context.siteId, checkpointId, credential
+      );
+      if (!credentialValid) {
+        res.status(403).json({ error: 'Checkpoint credential is invalid, revoked or belongs to another site.' });
+        return;
+      }
+      await recordAssignedCheckpointScan(
+        context.ownerUid, req.user!.uid, context.siteId, checkpointId, method, replay
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to scan checkpoints at this site.' });
+        return;
+      }
+      if (message.includes('Checkpoint not found')) {
+        res.status(404).json({ error: 'Checkpoint not found at this site.' });
+        return;
+      }
+      console.error('POST assigned checkpoint scan error:', error);
+      res.status(503).json({ error: 'Unable to record checkpoint scan. Try again.' });
+    }
+  });
+
+  // Assigned guards/supervisors may create new incidents only. Status is forced
+  // to OPEN and the authenticated actor is recorded server-side.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/incidents', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const supplied = req.body?.incident as Incident | undefined;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !supplied || typeof supplied.id !== 'string' || !supplied.id.trim() ||
+          typeof supplied.title !== 'string' || !supplied.title.trim() ||
+          typeof supplied.description !== 'string' || typeof supplied.zone !== 'string') {
+        res.status(400).json({ error: 'Invalid incident details.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'incident_create'
+      );
+      await createAssignedIncidentRecord(context.ownerUid, req.user!.uid, {
+        ...supplied,
+        siteId: context.siteId,
+        status: 'OPEN' as Incident['status'],
+        resolutionNote: undefined,
+      });
+      res.status(201).json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to report incidents at this site.' });
+        return;
+      }
+      if ((error as { code?: string })?.code === '23505' ||
+          message === 'Incident identifier conflicts with an existing report.') {
+        res.status(409).json({ error: 'An incident with that identifier already exists.' });
+        return;
+      }
+      if (message === 'Invalid incident details.') {
+        res.status(400).json({ error: message });
+        return;
+      }
+      console.error('POST assigned incident error:', error);
+      res.status(503).json({ error: 'Incident storage is temporarily unavailable. Retry later.' });
+    }
+  });
+
+
+
+  // Only an assigned site supervisor can resolve an incident at this exact site.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/incidents/:incidentId/resolve', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const incidentId = String(req.params.incidentId || '');
+      const resolutionNote = req.body?.resolutionNote;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !incidentId.trim() || incidentId.length > 160 ||
+          typeof resolutionNote !== 'string' || !resolutionNote.trim() ||
+          resolutionNote.trim().length > 4000) {
+        res.status(400).json({ error: 'A valid incident ID and resolution note are required.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'incident_resolve'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may resolve incidents.' });
+        return;
+      }
+      await resolveAssignedIncident(
+        context.ownerUid, req.user!.uid, context.siteId, incidentId, resolutionNote
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to resolve incidents at this site.' });
+        return;
+      }
+      if (message.includes('Unresolved incident not found')) {
+        res.status(404).json({ error: 'Unresolved incident not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned incident resolution error:', error);
+      res.status(400).json({ error: 'Unable to resolve incident.' });
+    }
+  });
+
+
+
+
+
+  // Assigned site supervisors may acknowledge an active alert at their site.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/alerts/:alertId/acknowledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const alertId = String(req.params.alertId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !alertId.trim() || alertId.length > 160) {
+        res.status(400).json({ error: 'A valid alert identifier is required.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'alert_manage'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may manage alerts.' });
+        return;
+      }
+      await acknowledgeAssignedAlert(
+        context.ownerUid, req.user!.uid, context.siteId, alertId
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to acknowledge alerts at this site.' });
+        return;
+      }
+      if (message.includes('Active alert not found')) {
+        res.status(404).json({ error: 'Active alert not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned alert acknowledgement error:', error);
+      res.status(400).json({ error: 'Unable to acknowledge alert.' });
+    }
+  });
+
+
+  // Assigned site supervisors may arm/disarm an existing sensor, but cannot
+  // change sensor configuration or create new sensor records through this route.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/sensors/:sensorId/armed', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const sensorId = String(req.params.sensorId || '');
+      const armed = req.body?.armed;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !sensorId.trim() || sensorId.length > 160 || typeof armed !== 'boolean') {
+        res.status(400).json({ error: 'A valid sensor ID and boolean armed state are required.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'sensor_manage'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors may manage sensors.' });
+        return;
+      }
+      await setAssignedSensorArmed(
+        context.ownerUid, req.user!.uid, context.siteId, sensorId, armed
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to manage sensors at this site.' });
+        return;
+      }
+      if (message.includes('Sensor not found')) {
+        res.status(404).json({ error: 'Sensor not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned sensor armed state error:', error);
+      res.status(400).json({ error: 'Unable to update sensor armed state.' });
+    }
+  });
+
+
+  // Only assigned site supervisors may change limited guard telemetry/status fields.
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/guards/:guardId/telemetry', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const guardId = req.params.guardId;
+      const patch = req.body ?? {};
+      const allowed = new Set(['status', 'batteryPct', 'radioDbm', 'lastCheckInSecAgo', 'posX', 'posY']);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          typeof guardId !== 'string' || !guardId || guardId.length > 128 ||
+          !patch || typeof patch !== 'object' || Array.isArray(patch) ||
+          Object.keys(patch).length === 0 ||
+          Object.keys(patch).some((key) => !allowed.has(key))) {
+        res.status(400).json({ error: 'Invalid guard telemetry update.' });
+        return;
+      }
+      const statuses = ['ON_PATROL', 'STATIONARY', 'OVERDUE_CHECKIN', 'ALERT', 'OFF_DUTY'];
+      if (patch.status !== undefined && !statuses.includes(patch.status)) {
+        res.status(400).json({ error: 'Invalid guard status.' });
+        return;
+      }
+      const ranges: Record<string, [number, number]> = {
+        batteryPct: [0, 100],
+        radioDbm: [-200, 0],
+        lastCheckInSecAgo: [0, 86400],
+        posX: [0, 10000],
+        posY: [0, 10000],
+      };
+      for (const [key, [min, max]] of Object.entries(ranges)) {
+        if (patch[key] !== undefined &&
+            (!Number.isInteger(patch[key]) || patch[key] < min || patch[key] > max)) {
+          res.status(400).json({ error: 'Invalid telemetry value: ' + key });
+          return;
+        }
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'guard_telemetry_write'
+      );
+      if (context.role !== 'site_supervisor') {
+        res.status(403).json({ error: 'Only site supervisors can update guard telemetry.' });
+        return;
+      }
+      await updateAssignedGuardTelemetry(
+        context.ownerUid, req.user!.uid, context.siteId, guardId, patch
+      );
+      res.json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to manage guards at this site.' });
+        return;
+      }
+      if (message.includes('Guard not found')) {
+        res.status(404).json({ error: 'Guard not found at this site.' });
+        return;
+      }
+      console.error('PATCH assigned guard telemetry error:', error);
+      res.status(400).json({ error: 'Unable to update guard telemetry.' });
+    }
+  });
+
+  // Guards and supervisors can append a constrained activity event to their assigned site.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/activity', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const { type, message } = req.body ?? {};
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !['CHECKIN', 'DISPATCH', 'ALERT'].includes(type) ||
+          typeof message !== 'string' || !message.trim() || message.trim().length > 1000) {
+        res.status(400).json({ error: 'Provide a valid activity type and message.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'activity_append'
+      );
+      await appendAssignedActivity(context.ownerUid, req.user!.uid, context.siteId, {
+        type, message,
+      });
+      res.status(201).json({ ok: true, actorUid: req.user!.uid });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to append activity at this site.' });
+        return;
+      }
+      console.error('POST assigned activity error:', error);
+      res.status(400).json({ error: 'Unable to append site activity.' });
+    }
+  });
+
+
+  app.get('/api/ops/vehicles/:siteId/:vehicleId/photo', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const image = await getVehiclePhoto(req.user!.uid, String(req.params.siteId), Number(req.params.vehicleId));
+      if (!image) { res.status(404).json({ error: 'Vehicle photo not found.' }); return; }
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.type('image/jpeg').send(image);
+    } catch (error) {
+      console.error('Vehicle photo read failed:', error);
+      res.status(503).json({ error: 'Vehicle photo is temporarily unavailable.' });
+    }
+  });
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicles/:vehicleId/photo', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const site = await resolveAssignedSiteContext(
+        req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage'
+      );
+      const image = await getVehiclePhoto(site.ownerUid, site.siteId, Number(req.params.vehicleId));
+      if (!image) { res.status(404).json({ error: 'Vehicle photo not found.' }); return; }
+      res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.type('image/jpeg').send(image);
+    } catch {
+      res.status(404).json({ error: 'Vehicle photo not found.' });
+    }
+  });
+
+  // Owner-workspace vehicle management. Site ownership is checked inside each service.
+  app.get('/api/ops/vehicles/:siteId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const vehicles = await listRegisteredVehicles(req.user!.uid, String(req.params.siteId), String(req.query.search ?? '').slice(0, 100));
+      res.json({ vehicles });
+    } catch (error) {
+      console.error('GET vehicle register error:', error);
+      res.status(404).json({ error: 'Unable to load vehicle register for this site.' });
+    }
+  });
+
+  app.post('/api/ops/vehicles/:siteId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const vehicle = await registerVehicle(req.user!.uid, req.user!.uid, String(req.params.siteId), req.body?.vehicle ?? {});
+      res.status(201).json({ vehicle });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.toLowerCase().includes('unique constraint')) {
+        res.status(409).json({ error: 'That registration number is already registered at this site.' }); return;
+      }
+      console.error('POST vehicle registration error:', error);
+      res.status(400).json({ error: message || 'Unable to register vehicle.' });
+    }
+  });
+
+  app.patch('/api/ops/vehicles/:siteId/:vehicleId/status', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const vehicleId = Number(req.params.vehicleId), status = req.body?.status;
+      if (!Number.isSafeInteger(vehicleId) || vehicleId <= 0 || !['active', 'suspended', 'expired'].includes(status)) {
+        res.status(400).json({ error: 'Invalid vehicle status update.' }); return;
+      }
+      const vehicle = await setRegisteredVehicleStatus(req.user!.uid, req.user!.uid, String(req.params.siteId), vehicleId, status);
+      res.json({ vehicle });
+    } catch (error) {
+      console.error('PATCH vehicle status error:', error);
+      res.status(404).json({ error: 'Vehicle not found for this site.' });
+    }
+  });
+
+  app.post('/api/ops/vehicles/:siteId/movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await recordVehicleMovement(req.user!.uid, req.user!.uid, String(req.params.siteId), req.body?.movement ?? {});
+      res.status(result.authorised ? 201 : 200).json(result);
+    } catch (error) {
+      console.error('POST vehicle movement error:', error);
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to record vehicle movement.' });
+    }
+  });
+
+
+  app.get('/api/ops/vehicles/:siteId/temporary-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const records = await listTemporaryVehicleAuthorisations(req.user!.uid, String(req.params.siteId));
+      res.json({ authorisations: records });
+    } catch (error) {
+      console.error('GET temporary vehicle authorisations error:', error);
+      res.status(404).json({ error: 'Unable to load temporary vehicle approvals.' });
+    }
+  });
+
+  app.post('/api/ops/vehicles/:siteId/temporary-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const record = await createTemporaryVehicleAuthorisation(req.user!.uid, req.user!.uid, String(req.params.siteId), req.body?.authorisation ?? {});
+      res.status(201).json({ authorisation: record });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to record reception approval.' });
+    }
+  });
+
+  app.delete('/api/ops/vehicles/:siteId/temporary-authorisations/:authorisationId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.authorisationId);
+      if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Invalid authorisation ID.' }); return; }
+      const record = await revokeTemporaryVehicleAuthorisation(req.user!.uid, String(req.params.siteId), id);
+      res.json({ authorisation: record });
+    } catch (error) {
+      res.status(404).json({ error: 'Active temporary approval not found.' });
+    }
+  });
+
+  app.get('/api/ops/vehicles/:siteId/movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const movements = await listVehicleMovements(req.user!.uid, String(req.params.siteId));
+      res.json({ movements });
+    } catch (error) {
+      console.error('GET vehicle movement history error:', error);
+      res.status(404).json({ error: 'Unable to load vehicle movement history.' });
+    }
+  });
+
   app.get('/api/ops/workspace', requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
@@ -169,26 +1310,39 @@ async function startServer() {
     }
   });
 
-  // Persist checkpoint scan + activity log
-  app.post('/api/ops/checkpoints/scan', requireAuth, async (req: AuthRequest, res) => {
+  // Legacy checkpoint writes accepted caller-supplied checkpoint objects and could
+  // be forged. All authenticated scans must now use a server-verified tag secret.
+  app.post('/api/ops/checkpoints/scan', requireAuth, async (_req: AuthRequest, res) => {
+    res.status(410).json({
+      error: 'Legacy checkpoint scans are disabled. Scan a provisioned NFC tag or secure QR label instead.',
+    });
+  });
+
+  // Secure owner-workspace checkpoint scan. A checkpoint ID alone is never sufficient.
+  app.post('/api/ops/checkpoints/:siteId/:checkpointId/scan', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const uid = req.user!.uid;
-      const { checkpoint, activityEntry } = req.body as {
-        checkpoint?: Checkpoint;
-        activityEntry?: ActivityLogEntry;
-      };
-      if (!checkpoint || !checkpoint.id) {
-        res.status(400).json({ error: 'Invalid checkpoint payload.' });
-        return;
+      const siteId = String(req.params.siteId || '');
+      const checkpointId = String(req.params.checkpointId || '');
+      const credential = req.body?.credential;
+      const method = req.body?.method;
+      if (!siteId.trim() || siteId.length > 160 || !checkpointId.trim() || checkpointId.length > 160 ||
+          typeof credential !== 'string' || credential.length < 32 || credential.length > 128 ||
+          !['NFC', 'QR'].includes(method)) {
+        res.status(400).json({ error: 'A valid checkpoint secret and NFC or QR method are required.' }); return;
       }
-      await upsertCheckpointRecord(uid, checkpoint);
-      if (activityEntry) {
-        await insertActivityLogRecord(uid, activityEntry);
+      const valid = await verifyCheckpointCredential(req.user!.uid, siteId, checkpointId, credential);
+      if (!valid) {
+        res.status(403).json({ error: 'Checkpoint secret is invalid, revoked or belongs to another site.' }); return;
       }
+      await recordAssignedCheckpointScan(req.user!.uid, req.user!.uid, siteId, checkpointId, method);
       res.json({ ok: true });
     } catch (error) {
-      console.error('POST /api/ops/checkpoints/scan error:', error);
-      res.status(500).json({ error: 'Unable to record checkpoint scan.' });
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('Checkpoint not found')) {
+        res.status(404).json({ error: 'Checkpoint not found in your workspace.' }); return;
+      }
+      console.error('POST secure owner checkpoint scan error:', error);
+      res.status(400).json({ error: 'Unable to record secure checkpoint scan.' });
     }
   });
 
@@ -288,11 +1442,20 @@ async function startServer() {
         shift?: ShiftAssignment;
         guard?: Guard;
       };
-      if (!shift || !shift.id) {
+      if (!shift || !shift.id || !['SCHEDULED', 'ACTIVE', 'COMPLETED'].includes(shift.status)) {
         res.status(400).json({ error: 'Invalid shift payload.' });
         return;
       }
-      await upsertShiftRecord(uid, shift);
+      try {
+        shiftSchedule(shift);
+      } catch (error) {
+        res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid roster dates.' });
+        return;
+      }
+      if (!await upsertShiftRecord(uid, shift)) {
+        res.status(409).json({ error: 'This shift already has recorded guard attendance or belongs to another site.' });
+        return;
+      }
       if (guard) {
         await upsertGuardRecord(uid, guard);
       }
@@ -300,6 +1463,337 @@ async function startServer() {
     } catch (error) {
       console.error('PATCH /api/ops/shifts error:', error);
       res.status(500).json({ error: 'Unable to update shift.' });
+    }
+  });
+
+
+
+  // Registered vehicle directory: gate staff can search; only supervisors can register or suspend.
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicles', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const registerView = req.query.view === 'register';
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, registerView ? 'vehicle_manage' : 'vehicle_lookup'
+      );
+      const search = String(req.query.search ?? '').slice(0, 100);
+      const vehicles = registerView
+        ? await listRegisteredVehicles(context.ownerUid, context.siteId, search)
+        : await listGatehouseVehicleMatches(context.ownerUid, context.siteId, search);
+      res.json({ vehicles });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to access this site vehicle register.' }); return;
+      }
+      console.error('GET assigned vehicle register error:', error);
+      res.status(400).json({ error: 'Unable to load vehicle register.' });
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/vehicles', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_manage');
+      const vehicle = await registerVehicle(context.ownerUid, req.user!.uid, context.siteId, req.body?.vehicle ?? {});
+      res.status(201).json({ vehicle });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may register vehicles.' }); return;
+      }
+      if (message.toLowerCase().includes('unique constraint')) {
+        res.status(409).json({ error: 'That registration number is already registered at this site.' }); return;
+      }
+      console.error('POST assigned vehicle registration error:', error);
+      res.status(400).json({ error: 'Unable to register vehicle.' });
+    }
+  });
+
+  app.patch('/api/ops/organisations/:companyId/sites/:sitePk/vehicles/:vehicleId/status', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk), vehicleId = Number(req.params.vehicleId);
+      const status = req.body?.status;
+      if (!Number.isSafeInteger(vehicleId) || vehicleId <= 0 || !['active', 'suspended', 'expired'].includes(status)) {
+        res.status(400).json({ error: 'Invalid vehicle status update.' }); return;
+      }
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_manage');
+      const vehicle = await setRegisteredVehicleStatus(context.ownerUid, req.user!.uid, context.siteId, vehicleId, status);
+      res.json({ vehicle });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may change vehicle status.' }); return;
+      }
+      res.status(404).json({ error: 'Vehicle not found at this site.' });
+    }
+  });
+
+  // Every gate decision is retained, including unknown or suspended vehicles denied entry.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_entry');
+      const result = await recordVehicleMovement(context.ownerUid, req.user!.uid, context.siteId, req.body?.movement ?? {});
+      res.status(result.authorised ? 201 : 200).json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to record vehicle movements at this site.' }); return;
+      }
+      console.error('POST vehicle movement error:', error);
+      res.status(400).json({ error: 'Unable to record vehicle movement.' });
+    }
+  });
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/vehicle-movements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), sitePk = Number(req.params.sitePk);
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'vehicle_manage');
+      const movements = await listVehicleMovements(context.ownerUid, context.siteId);
+      res.json({ movements });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to view vehicle history at this site.' }); return;
+      }
+      res.status(400).json({ error: 'Unable to load vehicle movement history.' });
+    }
+  });
+
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage');
+      const authorisations = await listTemporaryVehicleAuthorisations(context.ownerUid, context.siteId);
+      res.json({ authorisations });
+    } catch {
+      res.status(403).json({ error: 'You are not authorised to view temporary vehicle approvals.' });
+    }
+  });
+
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage');
+      const authorisation = await createTemporaryVehicleAuthorisation(context.ownerUid, req.user!.uid, context.siteId, req.body?.authorisation ?? {});
+      res.status(201).json({ authorisation });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may record reception approval.' }); return;
+      }
+      res.status(400).json({ error: message || 'Unable to record reception approval.' });
+    }
+  });
+
+  app.delete('/api/ops/organisations/:companyId/sites/:sitePk/temporary-vehicle-authorisations/:authorisationId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'vehicle_manage');
+      const id = Number(req.params.authorisationId);
+      if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Invalid authorisation ID.' }); return; }
+      const authorisation = await revokeTemporaryVehicleAuthorisation(context.ownerUid, context.siteId, id);
+      res.json({ authorisation });
+    } catch {
+      res.status(403).json({ error: 'Unable to revoke temporary vehicle approval.' });
+    }
+  });
+
+  // Dedicated gatehouse bootstrap: returns only visitor records for this exact assigned site.
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/gatehouse', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const context = await resolveAssignedSiteContext(req.user!.uid, Number(req.params.companyId), Number(req.params.sitePk), 'gatehouse_view');
+      const visitors = await listAssignedGatehouseVisitors(context.ownerUid, context.siteId);
+      res.json({ site: { sitePk: context.sitePk, siteId: context.siteId }, visitors });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to access this gatehouse.' }); return;
+      }
+      console.error('GET assigned gatehouse bootstrap error:', error);
+      res.status(400).json({ error: 'Unable to load gatehouse records.' });
+    }
+  });
+
+  // Assigned gatehouse operators and site supervisors can check visitors in at their exact site.
+  // The site, visitor ID, status and timestamps are all server-controlled.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/visitors/check-in', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const visitor = req.body?.visitor;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !visitor || typeof visitor !== 'object' ||
+          typeof visitor.visitorName !== 'string' ||
+          typeof visitor.company !== 'string' ||
+          typeof visitor.purpose !== 'string' ||
+          typeof visitor.badgeNumber !== 'string' ||
+          typeof visitor.hostPerson !== 'string' ||
+          typeof visitor.receptionContactName !== 'string' || !visitor.receptionContactName.trim()) {
+        res.status(400).json({ error: 'Invalid visitor check-in details.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'visitor_check_in'
+      );
+      const created = await checkInAssignedVisitor(
+        context.ownerUid, req.user!.uid, context.siteId, visitor
+      );
+      res.status(201).json({ ok: true, visitor: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to check visitors in at this site.' });
+        return;
+      }
+      console.error('POST assigned visitor check-in error:', error);
+      res.status(400).json({ error: 'Unable to check visitor in.' });
+    }
+  });
+
+  // A visitor can be checked out only once, and only from this assigned site.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/visitors/:visitorId/check-out', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const visitorId = String(req.params.visitorId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !visitorId.trim() || visitorId.length > 160) {
+        res.status(400).json({ error: 'Invalid visitor or site identifier.' });
+        return;
+      }
+      const context = await resolveAssignedSiteContext(
+        req.user!.uid, companyId, sitePk, 'visitor_check_out'
+      );
+      await checkOutAssignedVisitor(
+        context.ownerUid, req.user!.uid, context.siteId, visitorId
+      );
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to check visitors out at this site.' });
+        return;
+      }
+      if (message.includes('Visitor not found')) {
+        res.status(404).json({ error: 'Visitor not found or already checked out at this site.' });
+        return;
+      }
+      console.error('POST assigned visitor check-out error:', error);
+      res.status(400).json({ error: 'Unable to check visitor out.' });
+    }
+  });
+
+  // Persist visitor check-in, checkout and denial updates.
+  app.post('/api/ops/visitors', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const visitor = req.body?.visitor as VisitorRecord | undefined;
+      if (!visitor || typeof visitor.id !== 'string' || !visitor.id || typeof visitor.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid visitor record.' });
+        return;
+      }
+      await upsertVisitorRecord(req.user!.uid, visitor);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/visitors error:', error);
+      res.status(500).json({ error: 'Unable to save visitor record.' });
+    }
+  });
+
+  // Guards and supervisors may submit a new pass-down for their assigned site.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/pass-downs', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const input = req.body?.record;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(sitePk) || sitePk <= 0 ||
+          !input || typeof input !== 'object') { res.status(400).json({ error: 'Invalid shift handover details.' }); return; }
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'pass_down_create');
+      const record = await createAssignedPassDown(context.ownerUid, req.user!.uid, context.siteId, input);
+      res.status(201).json({ ok: true, record });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to submit handovers at this site.' }); return;
+      }
+      if (message.toLowerCase().includes('duplicate') || message.toLowerCase().includes('unique constraint')) {
+        res.status(409).json({ error: 'This handover identifier already exists.' }); return;
+      }
+      console.error('POST assigned pass-down error:', error);
+      res.status(400).json({ error: 'Unable to submit shift handover.' });
+    }
+  });
+
+  // Only site supervisors may acknowledge an assigned-site handover.
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/pass-downs/:passDownId/acknowledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      const passDownId = String(req.params.passDownId || '');
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(sitePk) || sitePk <= 0 || !passDownId.trim()) {
+        res.status(400).json({ error: 'Invalid handover identifier.' }); return;
+      }
+      const context = await resolveAssignedSiteContext(req.user!.uid, companyId, sitePk, 'pass_down_acknowledge');
+      await acknowledgeAssignedPassDown(context.ownerUid, req.user!.uid, context.siteId, passDownId);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') || message.includes('does not permit')) {
+        res.status(403).json({ error: 'Only an assigned site supervisor may acknowledge handovers.' }); return;
+      }
+      if (message.includes('Handover not found')) { res.status(404).json({ error: 'Handover not found or already acknowledged.' }); return; }
+      console.error('POST assigned pass-down acknowledgement error:', error);
+      res.status(400).json({ error: 'Unable to acknowledge shift handover.' });
+    }
+  });
+  // Persist shift handover / pass-down records.
+  app.post('/api/ops/pass-downs', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const record = req.body?.record as PassDownLogRecord | undefined;
+      if (!record || typeof record.id !== 'string' || !record.id || typeof record.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid shift handover record.' });
+        return;
+      }
+      await upsertPassDownLogRecord(req.user!.uid, record);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/pass-downs error:', error);
+      res.status(500).json({ error: 'Unable to save shift handover record.' });
+    }
+  });
+
+  // Persist armory inventory changes (issue / return / condition updates).
+  app.post('/api/ops/armory/weapons', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const weapon = req.body?.weapon as ArmoryWeaponRecord | undefined;
+      if (!weapon || typeof weapon.id !== 'string' || !weapon.id || typeof weapon.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid armory weapon record.' });
+        return;
+      }
+      await upsertArmoryWeaponRecord(req.user!.uid, weapon);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/armory/weapons error:', error);
+      res.status(500).json({ error: 'Unable to save armory weapon record.' });
+    }
+  });
+
+  // Append an auditable armory shift handover.
+  app.post('/api/ops/armory/handovers', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const handover = req.body?.handover as ArmoryHandoverLog | undefined;
+      if (!handover || typeof handover.id !== 'string' || !handover.id || typeof handover.siteId !== 'string') {
+        res.status(400).json({ error: 'Invalid armory handover record.' });
+        return;
+      }
+      await insertArmoryHandoverRecord(req.user!.uid, handover);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/ops/armory/handovers error:', error);
+      res.status(500).json({ error: 'Unable to save armory handover.' });
     }
   });
 
@@ -629,7 +2123,46 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Watchpost server listening on port ${PORT}`);
+    startAlertChecks();
   });
+}
+
+
+// Store one escalation per alert in the existing site activity history.
+function startAlertChecks() {
+  const checks: Array<() => Promise<void>> = [];
+  if (process.env.WATCHPOST_ALERT_ESCALATION === 'true') checks.push(recordOverdueCriticalAlerts);
+  if (process.env.WATCHPOST_ROSTER_ALERTS === 'true') checks.push(recordRosterNoShows);
+  if (process.env.WATCHPOST_PATROL_ALERTS === 'true') checks.push(recordOverduePatrolCheckpoints);
+  if (!checks.length || process.env.VITE_DEMO_MODE === 'true') return;
+
+  let running = false;
+  const check = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const results = await Promise.allSettled(checks.map(run => run()));
+      for (const result of results) {
+        if (result.status === 'rejected') console.error('Watchpost alert check failed:', result.reason);
+      }
+    } catch (error) {
+      console.error('Watchpost alert check failed:', error);
+    } finally {
+      running = false;
+    }
+  };
+  void check();
+  setInterval(() => void check(), 30_000).unref();
+}
+
+function respondToAttendanceError(error: unknown, res: import('express').Response) {
+  const message = error instanceof Error ? error.message : '';
+  if (message.includes('access denied') || message.includes('does not permit')) {
+    res.status(403).json({ error: 'You are not authorised to use this site roster.' });
+    return;
+  }
+  console.error('Roster attendance request failed:', error);
+  res.status(503).json({ error: 'Roster temporarily unavailable. Try again.' });
 }
 
 startServer().catch((err) => {

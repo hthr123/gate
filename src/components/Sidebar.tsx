@@ -1,10 +1,13 @@
 import {
   Activity,
   BellRing,
+  Building2,
   CalendarClock,
+  CarFront,
   CheckSquare,
   ClipboardCheck,
   Cloud,
+  DoorOpen,
   FileBarChart2,
   LogOut,
   MapPin,
@@ -34,6 +37,8 @@ interface SidebarProps {
   isSimulating: boolean;
   onToggleSimulation: () => void;
   onResetDemo: () => void;
+  allowDemoReset?: boolean;
+  isAuthenticated?: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
   mobileOpen: boolean;
@@ -58,6 +63,8 @@ export function Sidebar({
   isSimulating,
   onToggleSimulation,
   onResetDemo,
+  allowDemoReset = true,
+  isAuthenticated = false,
   isDark,
   onToggleTheme,
   mobileOpen,
@@ -80,10 +87,13 @@ export function Sidebar({
     { id: 'alerts', label: 'Push Alerts', icon: BellRing, count: activeAlertCount > 0 ? activeAlertCount : undefined },
     { id: 'incidents', label: 'Incident Log', icon: ShieldAlert, count: openIncidentCount > 0 ? openIncidentCount : undefined },
     { id: 'visitors', label: 'Visitor & Gate Log', icon: UserCheck, count: onSiteVisitorCount > 0 ? onSiteVisitorCount : undefined },
+    { id: 'vehicles', label: 'Vehicle Management', icon: CarFront },
+    { id: 'gatehouse', label: 'Entrance Gatehouse', icon: DoorOpen },
     { id: 'armory', label: 'Armory & Firearms', icon: Shield },
     { id: 'passdown', label: 'Pass-Down Log', icon: ClipboardCheck },
     { id: 'shifts', label: 'Shift Schedule', icon: CalendarClock },
     { id: 'reports', label: 'Reports & DAR', icon: FileBarChart2 },
+    ...(isAuthenticated ? [{ id: 'organisation' as NavTab, label: 'Organisation', icon: Building2 }] : []),
   ];
 
   const activeSite = sites.find((s) => s.id === activeSiteId) ?? sites[0];
@@ -139,7 +149,7 @@ export function Sidebar({
             <MapPin className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-slate-400" />
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-            {activeSite.address}
+            {activeSite?.address ?? 'No site selected'}
           </p>
         </div>
 
@@ -185,16 +195,18 @@ export function Sidebar({
 
       {/* Sidebar Controls Footer */}
       <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
-        <button
-          type="button"
-          onClick={onToggleSimulation}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-        >
-          <span className="flex items-center gap-2">
-            {isSimulating ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{isSimulating ? 'Pause Live Patrols' : 'Resume Live Patrols'}</span>
-          </span>
-        </button>
+        {!isAuthenticated && (
+          <button
+            type="button"
+            onClick={onToggleSimulation}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              {isSimulating ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              <span>{isSimulating ? 'Pause Live Patrols' : 'Resume Live Patrols'}</span>
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -207,16 +219,18 @@ export function Sidebar({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={onResetDemo}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors whitespace-nowrap"
-        >
-          <span className="flex items-center gap-2">
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Shift Data</span>
-          </span>
-        </button>
+        {allowDemoReset && (
+          <button
+            type="button"
+            onClick={onResetDemo}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset Shift Data</span>
+            </span>
+          </button>
+        )}
 
         <div className="pt-2 mt-1 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 px-2">
           <div className="min-w-0">

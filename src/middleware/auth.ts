@@ -24,19 +24,32 @@ export const requireAuth = async (
     return;
   }
 
+  let decodedToken: DecodedIdToken;
   try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
-    req.user = decodedToken;
-
-    await getOrCreateUser(
-      decodedToken.uid,
-      decodedToken.email || '',
-      typeof decodedToken.name === 'string' ? decodedToken.name : null
-    );
-
-    next();
+    decodedToken = await adminAuth.verifyIdToken(token);
   } catch (error) {
     console.error('Error verifying Firebase ID token:', error);
     res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
+    return;
   }
+
+  try {
+    const verifiedGoogleSignInAt = decodedToken.email &&
+      decodedToken.email_verified === true &&
+      decodedToken.firebase.sign_in_provider === 'google.com'
+      ? new Date(decodedToken.auth_time * 1000) : null;
+    await getOrCreateUser(
+      decodedToken.uid,
+      decodedToken.email || '',
+      typeof decodedToken.name === 'string' ? decodedToken.name : null,
+      verifiedGoogleSignInAt
+    );
+  } catch (error) {
+    console.error('Unable to prepare the authenticated workspace:', error);
+    res.status(503).json({ error: 'Workspace temporarily unavailable. Please try again.' });
+    return;
+  }
+
+  req.user = decodedToken;
+  next();
 };

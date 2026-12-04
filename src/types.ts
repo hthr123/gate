@@ -8,8 +8,11 @@ export type NavTab =
   | 'alerts'
   | 'shifts'
   | 'reports'
+  | 'organisation'
   | 'passdown'
   | 'visitors'
+  | 'vehicles'
+  | 'gatehouse'
   | 'armory';
 
 export enum GuardStatus {
@@ -61,7 +64,7 @@ export interface PushAlert {
   id: string;
   siteId: SiteId;
   sensorCode: string;
-  sensorType: SensorType;
+  sensorType: SensorType | 'ROSTER' | 'PATROL';
   zone: string;
   x: number;
   y: number;
@@ -112,6 +115,7 @@ export interface SiteConfig {
     id: string;
     name: string;
     waypoints: Point[];
+    checkpointIds?: string[];
   }[];
   zoneOptions: string[];
 }
@@ -166,6 +170,7 @@ export interface Checkpoint {
   x: number;
   y: number;
   lastScannedSecAgo: number;
+  lastVerifiedScanAt?: string | null;
   intervalSec: number;
   lastGuardName: string;
   status: CheckpointStatus;
@@ -223,6 +228,11 @@ export interface ShiftAssignment {
   guardName: string;
   callsign: string;
   status: ShiftStatus;
+  startsAt?: string;
+  endsAt?: string;
+  assignmentId?: number;
+  clockedInAt?: string;
+  clockedOutAt?: string;
 }
 
 export type VisitorPurpose =
@@ -244,6 +254,8 @@ export interface VisitorRecord {
   vehiclePlate?: string;
   badgeNumber: string;
   hostPerson: string;
+  receptionContactName?: string;
+  receptionConfirmedAt?: string;
   checkedInAt: string;
   checkedOutAt?: string;
   status: VisitorStatus;
@@ -312,6 +324,8 @@ export interface ArmoryHandoverLog {
 
 export interface CheckpointScanSubmission {
   checkpointId: string;
+  credential?: string;
+  method?: 'NFC' | 'QR';
   guardId: string;
   guardName: string;
   guardCallsign: string;
