@@ -69,6 +69,7 @@ export const guards = pgTable(
     initials: text('initials').notNull(),
     status: text('status').notNull(),
     routeId: text('route_id'),
+    cardUid: text('card_uid'),
     waypointIndex: integer('waypoint_index').notNull().default(0),
     segmentProgress: doublePrecision('segment_progress').notNull().default(0),
     posX: integer('pos_x').notNull(),
@@ -81,7 +82,10 @@ export const guards = pgTable(
     notes: text('notes').notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('guards_owner_guard_idx').on(table.ownerUid, table.guardId)]
+  (table) => [
+    uniqueIndex('guards_owner_guard_idx').on(table.ownerUid, table.guardId),
+    uniqueIndex('guards_owner_card_uid_idx').on(table.ownerUid, table.cardUid),
+  ]
 );
 
 export const checkpoints = pgTable(

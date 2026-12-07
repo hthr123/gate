@@ -16,6 +16,7 @@ interface GuardRosterViewProps {
   onVerifyCheckIn: (guardId: string) => void;
   onToggleAlert: (guardId: string) => void;
   onAssignRoute: (guardId: string, routeId: string | null) => void;
+  onUpdateCardUid: (guardId: string, cardUid: string) => void;
   onInspectOnMap: (guardId: string) => void;
 }
 
@@ -28,6 +29,7 @@ export function GuardRosterView({
   onVerifyCheckIn,
   onToggleAlert,
   onAssignRoute,
+  onUpdateCardUid,
   onInspectOnMap,
 }: GuardRosterViewProps) {
   const [search, setSearch] = useState('');
@@ -110,6 +112,7 @@ export function GuardRosterView({
                 <th className="py-3 px-4">Post Assignment</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Patrol Route</th>
+                <th className="py-3 px-4">Card UID</th>
                 <th className="py-3 px-4 text-right">Check-In Timer</th>
                 <th className="py-3 px-4 text-right">Battery</th>
                 <th className="py-3 px-4 text-right">Radio</th>
@@ -183,6 +186,21 @@ export function GuardRosterView({
                         ))}
                       </select>
                     </td>
+                    <td className="py-3 px-4">
+                      <input
+                        type="text"
+                        defaultValue={guard.cardUid ?? ''}
+                        placeholder="Not issued"
+                        onBlur={(e) => {
+                          const next = e.target.value.trim();
+                          if (next !== (guard.cardUid ?? '')) {
+                            onUpdateCardUid(guard.id, next);
+                          }
+                        }}
+                        aria-label={`Tap card UID for ${guard.name}`}
+                        className="w-28 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                      />
+                    </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
                       {guard.status === GuardStatus.OFF_DUTY
                         ? '—'
@@ -239,7 +257,7 @@ export function GuardRosterView({
               {filtered.length === 0 && (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="py-10 text-center text-sm text-slate-500 dark:text-slate-400"
                   >
                     No guards match the current search or status filter.
