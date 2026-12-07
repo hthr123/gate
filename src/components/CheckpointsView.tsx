@@ -12,6 +12,7 @@ interface CheckpointsViewProps {
   onManualScanCheckpoint: (checkpointId: string) => void;
   onOpenQrPrintModal: () => void;
   onOpenScannerModal: (checkpointId?: string) => void;
+  onUpdateInterval: (checkpointId: string, intervalSec: number) => void;
 }
 
 type CheckpointFilter = 'ALL' | CheckpointStatus;
@@ -22,6 +23,7 @@ export function CheckpointsView({
   onManualScanCheckpoint,
   onOpenQrPrintModal,
   onOpenScannerModal,
+  onUpdateInterval,
 }: CheckpointsViewProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<CheckpointFilter>('ALL');
@@ -118,7 +120,7 @@ export function CheckpointsView({
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Last Scanning Guard</th>
                 <th className="py-3 px-4 text-right">Last Scanned</th>
-                <th className="py-3 px-4 text-right">Interval</th>
+                <th className="py-3 px-4 text-right">Patrol Cadence</th>
                 <th className="py-3 px-4 text-right">Action</th>
               </tr>
             </thead>
@@ -158,8 +160,25 @@ export function CheckpointsView({
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
                       {formatRelativeTime(cp.lastScannedSecAgo)}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {Math.round(cp.intervalSec / 60)}m
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={1440}
+                          value={Math.round(cp.intervalSec / 60)}
+                          onChange={(e) => {
+                            const minutes = Number(e.target.value);
+                            if (!Number.isFinite(minutes) || minutes <= 0) return;
+                            onUpdateInterval(cp.id, minutes * 60);
+                          }}
+                          aria-label={`Patrol cadence in minutes for ${cp.code}`}
+                          className="w-14 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-right font-mono tabular-nums text-xs text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                        />
+                        <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                          min
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
