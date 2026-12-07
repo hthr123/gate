@@ -16,15 +16,21 @@ await new Promise((resolve, reject) => {
   socket.addEventListener('error', reject, { once: true });
 });
 try {
-  const result = await new Promise(resolve => {
-    socket.addEventListener('message', event => {
+  const evaluate = (id, expression) => new Promise(resolve => {
+    const receive = event => {
       const message = JSON.parse(event.data);
-      if (message.id === 1) resolve(message);
-    });
-    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {
+      if (message.id !== id) return;
+      socket.removeEventListener('message', receive);
+      resolve(message);
+    };
+    socket.addEventListener('message', receive);
+    socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: {
       awaitPromise: true,
       returnByValue: true,
-      expression: '(' + (async () => {
+      expression,
+    } }));
+  });
+  const flow = '(' + (async () => {
         const pause = () => new Promise(resolve => setTimeout(resolve, 80));
         const waitFor = async (find, description) => {
           for (let i = 0; i < 85; i++) {
@@ -75,9 +81,13 @@ try {
         await click('Record sample clock-out');
         await text('Sample clock-out recorded.');
         return true;
-      }).toString() + ')()',
-    } }));
-  });
+      }).toString() + ')()';
+  let result;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1800));
+    result = await evaluate(attempt, flow);
+    if (!result.error?.message?.match(/context.*destroyed|Cannot find context/i)) break;
+  }
   assert.equal(result.result?.result?.value, true, JSON.stringify(result));
   console.log('Verified area creation, route assignment, clock-in, tap and clock-out.');
 } finally {
