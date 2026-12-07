@@ -776,6 +776,26 @@ export default function App() {
     }).catch(console.error);
   };
 
+  const handleUpdateGuardCardUid = (guardId: string, cardUid: string) => {
+    const target = guards.find((g) => g.id === guardId);
+    if (!target) return;
+
+    const trimmed = cardUid.trim();
+    const updatedGuard: Guard = {
+      ...target,
+      cardUid: trimmed || undefined,
+    };
+
+    setGuards((prev) =>
+      prev.map((g) => (g.id === guardId ? updatedGuard : g))
+    );
+
+    void authedFetch('/api/ops/guards/sync', {
+      method: 'POST',
+      body: JSON.stringify({ guards: [updatedGuard] }),
+    }).catch(console.error);
+  };
+
   const handleUpdateCheckpointInterval = (
     checkpointId: string,
     intervalSec: number
@@ -1861,6 +1881,7 @@ export default function App() {
               onVerifyCheckIn={handleVerifyCheckIn}
               onToggleAlert={handleToggleGuardAlert}
               onAssignRoute={handleAssignGuardRoute}
+              onUpdateCardUid={handleUpdateGuardCardUid}
               onInspectOnMap={(guardId) => {
                 setSelectedGuardId(guardId);
                 setSelectedCheckpointId(null);

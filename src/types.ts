@@ -149,6 +149,10 @@ export interface Guard {
   waypointIndex: number;
   segmentProgress: number;
   position: Point;
+  /** UID of the physical tap/NFC card issued to this guard, used to match
+   * scan events posted by a real checkpoint reader to this guard. Not set
+   * for guards who haven't been issued a card yet. */
+  cardUid?: string;
   batteryPct: number;
   radioDbm: number;
   lastCheckInSecAgo: number;

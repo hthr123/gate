@@ -132,6 +132,7 @@ export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayloa
         initials: g.initials,
         status: g.status as GuardStatus,
         routeId: g.routeId,
+        cardUid: g.cardUid ?? undefined,
         waypointIndex: g.waypointIndex,
         segmentProgress: g.segmentProgress,
         position: { x: g.posX, y: g.posY },
@@ -500,6 +501,7 @@ export async function upsertGuardRecord(uid: string, guard: Guard) {
         initials: guard.initials,
         status: guard.status,
         routeId: guard.routeId,
+        cardUid: guard.cardUid ?? null,
         waypointIndex: guard.waypointIndex,
         segmentProgress: guard.segmentProgress,
         posX: guard.position.x,
@@ -516,6 +518,7 @@ export async function upsertGuardRecord(uid: string, guard: Guard) {
         set: {
           status: guard.status,
           routeId: guard.routeId,
+          cardUid: guard.cardUid ?? null,
           waypointIndex: guard.waypointIndex,
           segmentProgress: guard.segmentProgress,
           lastCheckInSecAgo: guard.lastCheckInSecAgo,
@@ -563,6 +566,90 @@ export async function upsertCheckpointRecord(uid: string, cp: Checkpoint) {
   } catch (error) {
     console.error('Database query failed in upsertCheckpointRecord:', error);
     throw new Error('Failed to save checkpoint scan.', { cause: error });
+  }
+}
+
+/**
+ * Look up a single guard by the UID of the physical tap/NFC card issued to
+ * them, scoped to one owner's workspace. Used by the device checkpoint-scan
+ * ingestion endpoint to resolve "which guard just tapped this card" without
+ * needing the guard's app-level id.
+ */
+export async function findGuardByCardUid(
+  uid: string,
+  cardUid: string
+): Promise<Guard | null> {
+  try {
+    const rows = await db
+      .select()
+      .from(guards)
+      .where(and(eq(guards.ownerUid, uid), eq(guards.cardUid, cardUid)))
+      .limit(1);
+    const g = rows[0];
+    if (!g) return null;
+    return {
+      id: g.guardId,
+      callsign: g.callsign,
+      name: g.name,
+      badgeId: g.badgeId,
+      role: g.role,
+      siteId: g.siteId,
+      post: g.post,
+      avatarUrl: g.avatarUrl ?? undefined,
+      initials: g.initials,
+      status: g.status as GuardStatus,
+      routeId: g.routeId,
+      cardUid: g.cardUid ?? undefined,
+      waypointIndex: g.waypointIndex,
+      segmentProgress: g.segmentProgress,
+      position: { x: g.posX, y: g.posY },
+      batteryPct: g.batteryPct,
+      radioDbm: g.radioDbm,
+      lastCheckInSecAgo: g.lastCheckInSecAgo,
+      checkInIntervalSec: g.checkInIntervalSec,
+      shiftWindow: g.shiftWindow,
+      notes: g.notes,
+    };
+  } catch (error) {
+    console.error('Database query failed in findGuardByCardUid:', error);
+    throw new Error('Failed to look up guard by card UID.', { cause: error });
+  }
+}
+
+/**
+ * Look up a single checkpoint by its human-readable code (e.g. "CP-04"),
+ * scoped to one owner's workspace. Checkpoint codes are not guaranteed
+ * globally unique by the schema, so this returns the first match within
+ * the workspace - keep codes unique per deployment.
+ */
+export async function findCheckpointByCode(
+  uid: string,
+  code: string
+): Promise<Checkpoint | null> {
+  try {
+    const rows = await db
+      .select()
+      .from(checkpoints)
+      .where(and(eq(checkpoints.ownerUid, uid), eq(checkpoints.code, code)))
+      .limit(1);
+    const c = rows[0];
+    if (!c) return null;
+    return {
+      id: c.checkpointId,
+      code: c.code,
+      label: c.label,
+      zone: c.zone,
+      siteId: c.siteId,
+      x: c.x,
+      y: c.y,
+      lastScannedSecAgo: c.lastScannedSecAgo,
+      intervalSec: c.intervalSec,
+      lastGuardName: c.lastGuardName,
+      status: c.status as CheckpointStatus,
+    };
+  } catch (error) {
+    console.error('Database query failed in findCheckpointByCode:', error);
+    throw new Error('Failed to look up checkpoint by code.', { cause: error });
   }
 }
 

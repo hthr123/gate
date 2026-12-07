@@ -6,6 +6,8 @@ import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   bootstrapWorkspaceForUser,
+  findCheckpointByCode,
+  findGuardByCardUid,
   insertActivityLogRecord,
   insertIncidentRecord,
   loadWorkspaceForUser,
@@ -19,6 +21,7 @@ import {
   upsertSiteRecord,
   type WorkspacePayload,
 } from './src/db/operations.ts';
+import { CheckpointStatus, GuardStatus } from './src/types.ts';
 import type {
   ActivityLogEntry,
   Checkpoint,
@@ -57,6 +60,18 @@ function getGoogleMapsApiKey(): string {
     process.env.MAPS_API_KEY ||
     ''
   ).trim();
+}
+
+/**
+ * Shared secret physical checkpoint readers / controllers present to call
+ * POST /api/devices/checkpoint-scan. This is a minimum-viable device-auth
+ * model (one shared secret per deployment, not per-device credentials or
+ * rotation) - good enough for a single site/owner deployment, not a
+ * multi-tenant SaaS posture. Harden this before exposing it beyond a
+ * trusted LAN/VPN.
+ */
+function getDeviceIngestKey(): string {
+  return (process.env.DEVICE_INGEST_API_KEY || '').trim();
 }
 
 async function startServer() {
@@ -189,6 +204,112 @@ async function startServer() {
     } catch (error) {
       console.error('POST /api/ops/checkpoints/scan error:', error);
       res.status(500).json({ error: 'Unable to record checkpoint scan.' });
+    }
+  });
+
+  // Ingest a checkpoint scan reported by a real physical tap/NFC reader or
+  // controller (ESP32 node, Wiegand+controller bridge, PoE reader, etc).
+  // Not part of the browser app's own auth model: readers can't do an
+  // interactive Firebase sign-in, so this is gated by a single shared
+  // secret instead (see getDeviceIngestKey's caveats above). The caller
+  // supplies which workspace (`uid`) owns the reader, the checkpoint's
+  // printed code, and the UID of the card that was tapped.
+  app.post('/api/devices/checkpoint-scan', async (req, res) => {
+    try {
+      const configuredKey = getDeviceIngestKey();
+      if (!configuredKey) {
+        res.status(503).json({
+          error:
+            'Device scan ingestion is not configured. Set DEVICE_INGEST_API_KEY on the server.',
+        });
+        return;
+      }
+
+      const presentedKey = String(req.header('x-device-key') || '').trim();
+      if (!presentedKey || presentedKey !== configuredKey) {
+        res.status(401).json({ error: 'Invalid or missing x-device-key.' });
+        return;
+      }
+
+      const { uid, checkpointCode, cardUid } = req.body as {
+        uid?: string;
+        checkpointCode?: string;
+        cardUid?: string;
+      };
+
+      if (!uid || !checkpointCode || !cardUid) {
+        res.status(400).json({
+          error: 'uid, checkpointCode and cardUid are all required.',
+        });
+        return;
+      }
+
+      const [checkpoint, guard] = await Promise.all([
+        findCheckpointByCode(uid, checkpointCode),
+        findGuardByCardUid(uid, cardUid),
+      ]);
+
+      if (!checkpoint) {
+        res.status(404).json({ error: `No checkpoint found with code "${checkpointCode}".` });
+        return;
+      }
+      if (!guard) {
+        res.status(404).json({ error: `No guard is issued card "${cardUid}".` });
+        return;
+      }
+
+      const updatedCheckpoint: Checkpoint = {
+        ...checkpoint,
+        lastScannedSecAgo: 0,
+        lastGuardName: guard.name,
+        status: CheckpointStatus.VERIFIED,
+      };
+
+      const updatedGuard: Guard =
+        guard.status === GuardStatus.OFF_DUTY
+          ? guard
+          : {
+              ...guard,
+              lastCheckInSecAgo: 0,
+              status: guard.routeId ? GuardStatus.ON_PATROL : GuardStatus.STATIONARY,
+              notes: `Tapped ${checkpoint.code} at ${new Date().toLocaleTimeString('en-GB', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false,
+              })}`,
+            };
+
+      await Promise.all([
+        upsertCheckpointRecord(uid, updatedCheckpoint),
+        upsertGuardRecord(uid, updatedGuard),
+      ]);
+
+      await insertActivityLogRecord(uid, {
+        id: `act-${Date.now()}-${checkpoint.code}`,
+        siteId: checkpoint.siteId,
+        timestamp: new Date().toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        }),
+        guardName: guard.name,
+        callsign: guard.callsign,
+        type: 'CHECKPOINT',
+        message: `Checkpoint ${checkpoint.code} (${checkpoint.label}) scanned by ${guard.name} via tap card`,
+      });
+
+      res.json({
+        ok: true,
+        guardName: guard.name,
+        checkpointLabel: checkpoint.label,
+        checkpointStatus: updatedCheckpoint.status,
+        guardStatus: updatedGuard.status,
+      });
+    } catch (error) {
+      console.error('POST /api/devices/checkpoint-scan error:', error);
+      res.status(500).json({ error: 'Unable to record device checkpoint scan.' });
     }
   });
 
