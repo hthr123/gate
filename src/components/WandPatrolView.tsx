@@ -8,6 +8,8 @@ const panel = 'space-y-3 rounded-xl border border-slate-500/30 p-4';
 const input = 'block w-full rounded-lg border border-slate-500/50 bg-white p-2 dark:bg-slate-900';
 const button = 'rounded-lg bg-blue-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-40';
 
+type OSMRead = { serial: string; data: string; serverTime: string; deviceTime?: string };
+
 type Point = Pick<Checkpoint, 'id' | 'label' | 'zone'>;
 type Stop = { point: Point; due: number };
 type Assignment = { id: string; name: string; stops: Stop[]; start: number };
@@ -49,6 +51,27 @@ export function WandPatrolView({ site, guards, checkpoints, onManageAreas }: {
   checkpoints: Checkpoint[];
   onManageAreas: () => void;
 }) {
+  const [osmReads, setOsmReads] = useState<OSMRead[]>([]);
+  const [osmError, setOsmError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const result = await fetch('/api/ebs/reads', { cache: 'no-store', signal: controller.signal });
+        if (!result.ok) throw new Error('OSM inbox unavailable');
+        const reads = await result.json() as OSMRead[];
+        if (!controller.signal.aborted) {
+          setOsmReads(reads);
+          setOsmError(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setOsmError(true);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, []);
   const [data, setData] = useState(() => read(site.id));
   const [storageError, setStorageError] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -239,8 +262,17 @@ export function WandPatrolView({ site, guards, checkpoints, onManageAreas }: {
       <p role="status" className="text-sm">{notice}</p>
     </section>
     <section className={panel}>
-      <h2 className="font-semibold">Checkpoint tap history</h2>
+      <h2 className="font-semibold">Sample checkpoint tap history</h2>
       {data.visits.length ? <ol className="space-y-1 text-sm">{data.visits.slice(0, 50).map((visit, index) => <li key={visit.at + ':' + index}>{formatTime(visit.at)} · {guards.find(guard => guard.id === visit.guardId)?.name ?? visit.guardId} · {visit.point.label} · {visit.result}</li>)}</ol> : <p className="text-sm">No taps have been recorded at this site.</p>}
+    </section>
+    <section className={panel}>
+      <h2 className="font-semibold">EBS wand inbox</h2>
+      <p className="text-sm">Raw reads from OSM.Server across all devices. Guard and checkpoint assignments require device validation.</p>
+      {osmError && <p role="alert">Cannot load the local receiver inbox. Check the Watchpost console.</p>}
+      {osmReads.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+        <thead><tr><th scope="col">Wand serial</th><th scope="col">Tag ID</th><th scope="col">OSM receipt (UTC)</th><th scope="col">Device timestamp</th></tr></thead>
+        <tbody>{osmReads.map((read, index) => <tr key={index}><td>{read.serial}</td><td>{read.data}</td><td>{read.serverTime}</td><td>{read.deviceTime || 'Unavailable'}</td></tr>)}</tbody>
+      </table></div> : <p className="text-sm">No RFID reads received.</p>}
     </section>
   </div>;
 }

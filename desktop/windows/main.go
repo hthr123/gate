@@ -41,12 +41,34 @@ func main() {
     defer listener.Close()
     root, err := fs.Sub(assets, "dist")
     if err != nil { panic(err) }
+    configDir, err := os.UserConfigDir()
+    var inbox *ebsInbox
+    if err == nil {
+        directory := filepath.Join(configDir, "Watchpost", "OSM-Inbox")
+        err = os.MkdirAll(directory, 0700)
+        if err == nil {
+            var osm net.Listener
+            osm, err = net.Listen("tcp4", ebsAddress)
+            if err == nil {
+                defer osm.Close()
+                inbox = &ebsInbox{directory: directory}
+                go inbox.serve(osm)
+                fmt.Println("OSM.Server XML analyzer:", ebsAddress)
+            }
+        }
+    }
+    if err != nil { fmt.Fprintln(os.Stderr, "OSM.Server receiver unavailable:", err) }
     static := http.FileServer(http.FS(root))
     server := &http.Server{ReadHeaderTimeout: 5*time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
         if r.Host != address { http.Error(w, "Invalid host", http.StatusBadRequest); return }
         if r.Method != http.MethodGet && r.Method != http.MethodHead { http.Error(w,"Read-only preview",http.StatusMethodNotAllowed); return }
         if strings.TrimSuffix(r.URL.Path,"/") == "/supervisor/demo" {
             r.URL.Path = "/"
+        }
+        if r.URL.Path == "/api/ebs/reads" {
+            if inbox == nil { http.Error(w, "OSM.Server receiver unavailable", 503); return }
+            inbox.recent(w, r)
+            return
         }
         if strings.HasPrefix(r.URL.Path, "/api/") { http.NotFound(w,r); return }
         static.ServeHTTP(w,r)

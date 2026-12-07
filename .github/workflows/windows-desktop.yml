@@ -27,7 +27,9 @@ jobs:
         shell: pwsh
         run: |
           Move-Item dist desktop/windows/dist
-          go build -trimpath -ldflags="-s -w" -o Watchpost.exe ./desktop/windows/main.go
+          go test ./desktop/windows/ebs.go ./desktop/windows/ebs_test.go
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags="-s -w" -o Watchpost.exe ./desktop/windows/main.go ./desktop/windows/ebs.go
       - name: Smoke test packaged app
         shell: pwsh
         run: |
@@ -48,6 +50,18 @@ jobs:
               $html = & $edge --headless --disable-gpu --no-first-run "--user-data-dir=$profile" '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' --virtual-time-budget=4000 --dump-dom "$base$($view[0])" 2>$null | Out-String
               if (!$html.Contains($view[1])) { throw "Missing rendered sample view at $($view[0])" }
             }
+            $socket = [Net.Sockets.TcpClient]::new('127.0.0.1', 47832)
+            try {
+              $stream = $socket.GetStream()
+              $stream.ReadTimeout = 4000
+              $xml = '<xml_cs><packet sq="1" id="CI" count="1" rep="1"><msg dt="at" sn="AT-CI" csts="2026-12-07 08:00:00" evt="READ" evtData="0x0102030405"/></packet></xml_cs>'
+              $bytes = [Text.Encoding]::UTF8.GetBytes($xml)
+              $stream.Write($bytes, 0, $bytes.Length)
+              $reply = [IO.StreamReader]::new($stream).ReadToEnd()
+              if (!$reply.Contains('<msg command="commit" sq="1"/>')) { throw 'OSM analyzer did not acknowledge the packet' }
+              $reads = Invoke-RestMethod "$base/api/ebs/reads"
+              if (!($reads | Where-Object { $_.serial -eq 'AT-CI' -and $_.data -eq '0x0102030405' })) { throw 'Read was not returned by the inbox' }
+            } finally { $socket.Dispose() }
             $testProfile = Join-Path $env:RUNNER_TEMP 'watchpost-flow-check'
             $browser = Start-Process $edge -ArgumentList @('--headless', '--no-first-run', '--remote-debugging-port=46927', ('--user-data-dir="' + $testProfile + '"'), '"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"', "$base/") -PassThru
             try {
