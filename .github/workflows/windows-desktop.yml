@@ -1,0 +1,48 @@
+name: Watchpost Windows desktop
+on:
+  push:
+    branches: [watchpost/windows-desktop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - run: bun install --frozen-lockfile
+      - name: Build local demo
+        run: bun run build
+        env:
+          VITE_DEMO_MODE: 'true'
+          VITE_WINDOWS_DEMO: 'true'
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          Move-Item dist desktop/windows/dist
+          go build -trimpath -ldflags="-s -w" -o Watchpost.exe ./desktop/windows/main.go
+      - name: Smoke test packaged app
+        shell: pwsh
+        run: |
+          $app = Start-Process ./Watchpost.exe -ArgumentList '--no-browser' -PassThru
+          try {
+            $base = 'http://127.0.0.1:47831'
+            $ready = $false
+            foreach ($attempt in 1..30) {
+              try { $page = Invoke-WebRequest "$base/"; $ready = $true; break } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (!$ready -or $page.Content -notmatch 'Watchpost') { throw 'Control room failed to load' }
+            $script = [regex]::Match($page.Content, 'src="(/assets/[^"]+\.js)"').Groups[1].Value
+            if (!$script -or (Invoke-WebRequest "$base$script").StatusCode -ne 200) { throw 'Missing application bundle' }
+            if ((Invoke-WebRequest "$base/supervisor/demo").StatusCode -ne 200) { throw 'Supervisor failed to load' }
+          } finally { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Watchpost-Windows-x64
+          path: Watchpost.exe
+          if-no-files-found: error
