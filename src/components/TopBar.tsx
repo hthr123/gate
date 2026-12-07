@@ -5,6 +5,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface TopBarProps {
   siteName: string;
   activeTab: NavTab;
+  wandMode?: boolean;
   onOpenMobileMenu: () => void;
   onOpenCheckInModal: () => void;
   onOpenIncidentModal: () => void;
@@ -31,6 +32,7 @@ const TAB_LABELS: Record<NavTab, string> = {
 export function TopBar({
   siteName,
   activeTab,
+  wandMode = false,
   onOpenMobileMenu,
   onOpenCheckInModal,
   onOpenIncidentModal,
@@ -57,7 +59,7 @@ export function TopBar({
             /
           </span>
           <h1 className="font-display font-semibold text-slate-900 dark:text-slate-50 truncate">
-            {TAB_LABELS[activeTab]}
+            {wandMode && activeTab === 'live' ? 'Patrol Operations' : TAB_LABELS[activeTab]}
           </h1>
         </nav>
       </div>
@@ -99,7 +101,7 @@ export function TopBar({
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
         >
           <Radio className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Radio Check-In</span>
+          <span className="hidden sm:inline">{wandMode ? 'Guard Clock-In' : 'Radio Check-In'}</span>
           <span className="sm:hidden">Check-In</span>
         </button>
 

@@ -196,6 +196,12 @@ export function WandPatrolView({ site, guards, checkpoints, onManageAreas }: {
       {selectedGuard && <>
         <button type="button" className={button} onClick={toggleAttendance}>{onDuty ? 'Record sample clock-out' : 'Record sample clock-in'}</button>
         <form className="space-y-3" onSubmit={saveAssignment}>
+          {site.patrolRoutes.length > 0 && <label className="block text-sm">Use an existing route name
+            <select className={input} value={site.patrolRoutes.some(item => item.name === route) ? route : ''} onChange={event => setRoute(event.target.value)}>
+              <option value="">Choose a route or enter a new name</option>
+              {site.patrolRoutes.map(item => <option key={item.id}>{item.name}</option>)}
+            </select>
+          </label>}
           <div className="grid gap-2 md:grid-cols-2">
             <label className="text-sm">Route name<input className={input} value={route} onChange={event => setRoute(event.target.value)} maxLength={80} required /></label>
             <label className="text-sm">Patrol starts<input className={input} type="datetime-local" value={start} onChange={event => setStart(event.target.value)} required /></label>

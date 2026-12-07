@@ -83,7 +83,7 @@ export function Sidebar({
     icon: typeof Activity;
     count?: number;
   }[] = [
-    { id: 'live', label: 'Live Operations', icon: Activity },
+    { id: 'live', label: showSimulation ? 'Live Operations' : 'Patrol Operations', icon: Activity },
     { id: 'roster', label: 'Guard Roster', icon: Users, count: overdueCount > 0 ? overdueCount : undefined },
     { id: 'checkpoints', label: 'Checkpoints', icon: CheckSquare },
     { id: 'alerts', label: 'Push Alerts', icon: BellRing, count: activeAlertCount > 0 ? activeAlertCount : undefined },

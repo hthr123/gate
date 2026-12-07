@@ -2197,6 +2197,7 @@ function WatchpostApp() {
             <TopBar
               siteName={activeSite.name}
               activeTab={activeTab}
+              wandMode={WINDOWS_PATROL}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}
               onOpenCheckInModal={() => WINDOWS_PATROL ? setActiveTab('live') : setCheckInModalOpen(true)}
               onOpenIncidentModal={() => {
@@ -2204,7 +2205,7 @@ function WatchpostApp() {
                 setIncidentPrefill(null);
                 setIncidentModalOpen(true);
               }}
-              onOpenScannerModal={() => {
+              onOpenScannerModal={WINDOWS_PATROL ? undefined : () => {
                 setScannerCheckpointId(null);
                 setQrScannerModalOpen(true);
               }}
