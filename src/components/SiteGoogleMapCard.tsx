@@ -282,7 +282,7 @@ export function SiteGoogleMapCard({
         />
       ) : (
         <GoogleMapsApiBoundary
-          fallback={
+          loadingFallback={
             <div className="flex h-[280px] items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-xs text-slate-500 dark:text-slate-400">
               Loading Google Maps site view...
             </div>
