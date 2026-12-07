@@ -35,6 +35,7 @@ interface SidebarProps {
   activeAlertCount: number;
   overdueCount: number;
   isSimulating: boolean;
+  showSimulation?: boolean;
   onToggleSimulation: () => void;
   onResetDemo: () => void;
   allowDemoReset?: boolean;
@@ -61,6 +62,7 @@ export function Sidebar({
   activeAlertCount,
   overdueCount,
   isSimulating,
+  showSimulation = true,
   onToggleSimulation,
   onResetDemo,
   allowDemoReset = true,
@@ -195,7 +197,7 @@ export function Sidebar({
 
       {/* Sidebar Controls Footer */}
       <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
-        {!isAuthenticated && (
+        {showSimulation && !isAuthenticated && (
           <button
             type="button"
             onClick={onToggleSimulation}
@@ -203,7 +205,7 @@ export function Sidebar({
           >
             <span className="flex items-center gap-2">
               {isSimulating ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              <span>{isSimulating ? 'Pause Live Patrols' : 'Resume Live Patrols'}</span>
+              <span>{isSimulating ? 'Pause Sample Movement' : 'Resume Sample Movement'}</span>
             </span>
           </button>
         )}

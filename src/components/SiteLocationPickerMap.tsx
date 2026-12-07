@@ -518,7 +518,7 @@ export function SiteLocationPickerMap(props: SiteLocationPickerMapProps) {
             props.heightClassName ?? 'h-[250px]'
           } rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 text-center text-xs text-slate-500 dark:text-slate-400`}
         >
-          {isLoadingKey ? 'Preparing interactive Google Maps locator…' : 'Google Maps is not configured. Enter coordinates manually or open Google Maps using the link below.'}
+          {isLoadingKey ? 'Preparing interactive Google Maps locator…' : 'Open Google Maps online to find your site. Copy its latitude and longitude into the site form to save the location locally.'}
         </div>
       }
     >
