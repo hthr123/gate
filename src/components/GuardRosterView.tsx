@@ -4,11 +4,18 @@ import { Guard, GuardStatus } from '../types';
 import { formatDuration, getGuardStatusMeta } from '../utils/formatters';
 import { GuardAvatar } from './GuardAvatar';
 
+interface PatrolRouteOption {
+  id: string;
+  name: string;
+}
+
 interface GuardRosterViewProps {
   siteName: string;
   guards: Guard[];
+  routes: PatrolRouteOption[];
   onVerifyCheckIn: (guardId: string) => void;
   onToggleAlert: (guardId: string) => void;
+  onAssignRoute: (guardId: string, routeId: string | null) => void;
   onInspectOnMap: (guardId: string) => void;
 }
 
@@ -17,8 +24,10 @@ type StatusFilter = 'ALL' | GuardStatus;
 export function GuardRosterView({
   siteName,
   guards,
+  routes,
   onVerifyCheckIn,
   onToggleAlert,
+  onAssignRoute,
   onInspectOnMap,
 }: GuardRosterViewProps) {
   const [search, setSearch] = useState('');
@@ -100,6 +109,7 @@ export function GuardRosterView({
                 <th className="py-3 px-4">Officer</th>
                 <th className="py-3 px-4">Post Assignment</th>
                 <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Patrol Route</th>
                 <th className="py-3 px-4 text-right">Check-In Timer</th>
                 <th className="py-3 px-4 text-right">Battery</th>
                 <th className="py-3 px-4 text-right">Radio</th>
@@ -155,6 +165,23 @@ export function GuardRosterView({
                         />
                         <span>{meta.label}</span>
                       </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <select
+                        value={guard.routeId ?? ''}
+                        disabled={guard.status === GuardStatus.OFF_DUTY}
+                        onChange={(e) =>
+                          onAssignRoute(guard.id, e.target.value || null)
+                        }
+                        className="w-full max-w-[200px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed focus:border-blue-600 focus:outline-none"
+                      >
+                        <option value="">No route assigned</option>
+                        {routes.map((route) => (
+                          <option key={route.id} value={route.id}>
+                            {route.name}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
                       {guard.status === GuardStatus.OFF_DUTY
@@ -212,7 +239,7 @@ export function GuardRosterView({
               {filtered.length === 0 && (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="py-10 text-center text-sm text-slate-500 dark:text-slate-400"
                   >
                     No guards match the current search or status filter.

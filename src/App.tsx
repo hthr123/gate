@@ -176,7 +176,11 @@ export default function App() {
   >({});
 
   const [isDark, setIsDark] = useState<boolean>(initial.isDark);
-  const [isSimulating, setIsSimulating] = useState<boolean>(true);
+  // Off by default: this drives a fabricated per-second position/checkpoint
+  // simulation, not real device telemetry. Guards here use physical tap
+  // cards, not phones, so there is no live GPS feed to show by default -
+  // leaving this on by default misrepresented demo data as real activity.
+  const [isSimulating, setIsSimulating] = useState<boolean>(false);
   const [autoSensorSim, setAutoSensorSim] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
@@ -727,6 +731,68 @@ export default function App() {
         guards: [updatedGuard],
         activityEntries: [activityEntry],
       }),
+    }).catch(console.error);
+  };
+
+  const handleAssignGuardRoute = (guardId: string, routeId: string | null) => {
+    const target = guards.find((g) => g.id === guardId);
+    if (!target) return;
+
+    const route = routeId
+      ? sites[target.siteId]?.patrolRoutes.find((r) => r.id === routeId)
+      : undefined;
+
+    const updatedGuard: Guard = {
+      ...target,
+      routeId,
+      waypointIndex: 0,
+      segmentProgress: 0,
+      position: route?.waypoints[0] ?? target.position,
+      notes: routeId
+        ? `Assigned to ${route?.name ?? 'patrol route'} at ${formatClockNow()}`
+        : `Route assignment cleared at ${formatClockNow()}`,
+    };
+
+    setGuards((prev) =>
+      prev.map((g) => (g.id === guardId ? updatedGuard : g))
+    );
+
+    const activityEntry = appendActivity({
+      siteId: target.siteId,
+      guardName: target.name,
+      callsign: target.callsign,
+      type: 'DISPATCH',
+      message: routeId
+        ? `Route assigned: ${route?.name ?? routeId}`
+        : 'Route assignment removed',
+    });
+
+    void authedFetch('/api/ops/guards/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        guards: [updatedGuard],
+        activityEntries: [activityEntry],
+      }),
+    }).catch(console.error);
+  };
+
+  const handleUpdateCheckpointInterval = (
+    checkpointId: string,
+    intervalSec: number
+  ) => {
+    const cp = checkpoints.find((c) => c.id === checkpointId);
+    if (!cp) return;
+
+    const clamped = Math.min(Math.max(Math.round(intervalSec), 60), 24 * 3600);
+    const updatedCp: Checkpoint = { ...cp, intervalSec: clamped };
+
+    setCheckpoints((prev) =>
+      prev.map((item) => (item.id === checkpointId ? updatedCp : item))
+    );
+
+    void authedFetch('/api/ops/checkpoints/scan', {
+      method: 'POST',
+      body: JSON.stringify({ checkpoint: updatedCp }),
     }).catch(console.error);
   };
 
@@ -1760,6 +1826,7 @@ export default function App() {
                   pushAlerts={sitePushAlerts}
                   activity={siteActivity}
                   siteBriefing={siteBriefings[activeSite.id]}
+                  isSimulating={isSimulating}
                   selectedGuardId={selectedGuardId}
                   selectedCheckpointId={selectedCheckpointId}
                   onSelectGuard={(id) => {
@@ -1790,8 +1857,10 @@ export default function App() {
             <GuardRosterView
               siteName={activeSite.name}
               guards={siteGuards}
+              routes={activeSite.patrolRoutes}
               onVerifyCheckIn={handleVerifyCheckIn}
               onToggleAlert={handleToggleGuardAlert}
+              onAssignRoute={handleAssignGuardRoute}
               onInspectOnMap={(guardId) => {
                 setSelectedGuardId(guardId);
                 setSelectedCheckpointId(null);
@@ -1804,6 +1873,7 @@ export default function App() {
             <CheckpointsView
               siteName={activeSite.name}
               checkpoints={siteCheckpoints}
+              onUpdateInterval={handleUpdateCheckpointInterval}
               onManualScanCheckpoint={handleManualScanCheckpoint}
               onOpenQrPrintModal={() => setQrPrintModalOpen(true)}
               onOpenScannerModal={(cpId) => {

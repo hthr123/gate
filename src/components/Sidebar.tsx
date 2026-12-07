@@ -192,7 +192,7 @@ export function Sidebar({
         >
           <span className="flex items-center gap-2">
             {isSimulating ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{isSimulating ? 'Pause Live Patrols' : 'Resume Live Patrols'}</span>
+            <span>{isSimulating ? 'Pause Demo Simulation' : 'Start Demo Simulation'}</span>
           </span>
         </button>
 
