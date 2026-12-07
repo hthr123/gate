@@ -511,7 +511,7 @@ function SiteLocationPickerInner({
 export function SiteLocationPickerMap(props: SiteLocationPickerMapProps) {
   return (
     <GoogleMapsApiBoundary
-      fallback={
+      loadingFallback={
         <div
           className={`flex items-center justify-center ${
             props.heightClassName ?? 'h-[250px]'
