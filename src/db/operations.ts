@@ -515,7 +515,11 @@ export async function upsertGuardRecord(uid: string, guard: Guard) {
         target: [guards.ownerUid, guards.guardId],
         set: {
           status: guard.status,
+          routeId: guard.routeId,
+          waypointIndex: guard.waypointIndex,
+          segmentProgress: guard.segmentProgress,
           lastCheckInSecAgo: guard.lastCheckInSecAgo,
+          checkInIntervalSec: guard.checkInIntervalSec,
           notes: guard.notes,
           posX: guard.position.x,
           posY: guard.position.y,
@@ -550,6 +554,7 @@ export async function upsertCheckpointRecord(uid: string, cp: Checkpoint) {
         target: [checkpoints.ownerUid, checkpoints.checkpointId],
         set: {
           lastScannedSecAgo: cp.lastScannedSecAgo,
+          intervalSec: cp.intervalSec,
           lastGuardName: cp.lastGuardName,
           status: cp.status,
           updatedAt: new Date(),
