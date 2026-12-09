@@ -5,13 +5,21 @@ export interface PatrolRouteOption {
   name: string;
 }
 
+/** Right-pads (or truncates) a string to a fixed width, for monospace alignment. */
+function padCol(value: string, width: number): string {
+  if (value.length >= width) return value.slice(0, width);
+  return value + ' '.repeat(width - value.length);
+}
+
 /**
- * Builds a plain-text roster + route message for a single site, suitable
- * for pasting (or wa.me-prefilling) into that site's WhatsApp group.
+ * Builds a roster + route message for a single site, suitable for
+ * pasting (or wa.me-prefilling) into that site's WhatsApp group.
  *
- * Deliberately plain text, no markdown/emoji-heavy formatting: WhatsApp
- * renders *bold* and _italic_ markers, which this uses sparingly, but the
- * message must stay readable if copy-pasted into SMS or printed as well.
+ * WhatsApp has no real table rendering, so each shift group's roster is
+ * rendered as a fixed-width, monospaced block (wrapped in triple
+ * backticks) — WhatsApp renders that in a monospace font, so the
+ * columns line up like a table on any phone. Headings outside the
+ * block still use *bold* markers, which WhatsApp renders normally.
  */
 export function buildRosterMessage(
   siteName: string,
@@ -34,14 +42,49 @@ export function buildRosterMessage(
     'Night',
   ];
 
+  // Build every row up front so column widths line up across all groups.
+  type Row = { call: string; guard: string; post: string; route: string };
+  const rowsByGroup = new Map<ShiftAssignment['shiftName'], Row[]>();
+  for (const group of shiftGroups) {
+    const groupRows = shifts
+      .filter((s) => s.shiftName === group)
+      .map((row): Row => {
+        const guard = guardById.get(row.guardId);
+        const routeName = guard?.routeId
+          ? routeNameById.get(guard.routeId) ?? 'Unassigned route'
+          : 'No route assigned';
+        return {
+          call: row.callsign,
+          guard: row.guardName,
+          post: row.post,
+          route: routeName,
+        };
+      });
+    if (groupRows.length > 0) rowsByGroup.set(group, groupRows);
+  }
+
+  const allRows = Array.from(rowsByGroup.values()).flat();
+  const callW = Math.min(
+    8,
+    Math.max(4, ...allRows.map((r) => r.call.length))
+  );
+  const guardW = Math.min(
+    18,
+    Math.max(5, ...allRows.map((r) => r.guard.length))
+  );
+  const postW = Math.min(
+    22,
+    Math.max(4, ...allRows.map((r) => r.post.length))
+  );
+
   const lines: string[] = [];
   lines.push(`*Watchpost Roster — ${siteName}*`);
   lines.push(dateLabel);
   lines.push('');
 
   for (const group of shiftGroups) {
-    const rows = shifts.filter((s) => s.shiftName === group);
-    if (rows.length === 0) continue;
+    const rows = rowsByGroup.get(group);
+    if (!rows) continue;
 
     const window =
       group === 'Night'
@@ -51,14 +94,22 @@ export function buildRosterMessage(
         : '14:00–22:00';
 
     lines.push(`*${group} (${window})*`);
+    lines.push('```');
+    lines.push(
+      `${padCol('Call', callW)} ${padCol('Guard', guardW)} ${padCol(
+        'Post',
+        postW
+      )} Route`
+    );
     for (const row of rows) {
-      const guard = guardById.get(row.guardId);
-      const routeName = guard?.routeId
-        ? routeNameById.get(guard.routeId) ?? 'Unassigned route'
-        : 'No route assigned';
-      lines.push(`• ${row.callsign} ${row.guardName} — ${row.post}`);
-      lines.push(`   Route: ${routeName}`);
+      lines.push(
+        `${padCol(row.call, callW)} ${padCol(row.guard, guardW)} ${padCol(
+          row.post,
+          postW
+        )} ${row.route}`
+      );
     }
+    lines.push('```');
     lines.push('');
   }
 
