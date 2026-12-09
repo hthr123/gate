@@ -62,7 +62,11 @@ export function ManageSitesModal({
   const [timezoneLabel, setTimezoneLabel] = useState('UTC');
   const [latitudeText, setLatitudeText] = useState('');
   const [longitudeText, setLongitudeText] = useState('');
-  const [zonesText, setZonesText] = useState('');
+  const [zones, setZones] = useState<string[]>([]);
+  const [selectedZone, setSelectedZone] = useState('');
+  const [newZone, setNewZone] = useState('');
+  const [coordinatePair, setCoordinatePair] = useState('');
+  const [coordinateError, setCoordinateError] = useState('');
   const [routes, setRoutes] = useState<SiteConfig['patrolRoutes']>([]);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -88,6 +92,10 @@ export function ManageSitesModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    setSelectedZone('');
+    setNewZone('');
+    setCoordinatePair('');
+    setCoordinateError('');
     setVerifyError(null);
     setVerifyResult(null);
     if (mode === 'add') {
@@ -97,7 +105,7 @@ export function ManageSitesModal({
       setTimezoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
       setLatitudeText('');
       setLongitudeText('');
-      setZonesText('Main Entrance, Perimeter Fence, Loading Bay, Parking Lot');
+      setZones(['Main Entrance', 'Perimeter Fence', 'Loading Bay', 'Parking Lot']);
       return;
     }
     const list = sitesRef.current;
@@ -113,18 +121,29 @@ export function ManageSitesModal({
       setLongitudeText(
         typeof target.longitude === 'number' ? String(target.longitude) : ''
       );
-      setZonesText(target.zoneOptions.join(', '));
+      setZones(target.zoneOptions);
     }
   }, [isOpen, mode, editingSiteId]);
 
   if (!isOpen) return null;
 
-  const parseZones = (raw: string): string[] => {
-    const list = raw
-      .split(',')
-      .map((z) => z.trim())
-      .filter(Boolean);
-    return list.length > 0 ? list : ['Main Gate', 'Perimeter', 'Lobby'];
+  const addZone = () => {
+    const name = newZone.trim();
+    if (!name || zones.some(zone => zone.toLowerCase() === name.toLowerCase())) return;
+    setZones([...zones, name]);
+    setSelectedZone(name);
+    setNewZone('');
+  };
+
+  const applyCoordinatePair = () => {
+    const pair = coordinatePair.trim().split(/[,\s]+/).map(Number);
+    if (!coordinatePair.trim() || pair.length !== 2 || !pair.every(Number.isFinite) || Math.abs(pair[0]) > 90 || Math.abs(pair[1]) > 180) {
+      setCoordinateError('Enter a valid latitude and longitude pair.');
+      return;
+    }
+    setLatitudeText(String(pair[0]));
+    setLongitudeText(String(pair[1]));
+    setCoordinateError('');
   };
 
   const parseOptionalCoord = (raw: string): number | undefined => {
@@ -177,7 +196,7 @@ export function ManageSitesModal({
       timezoneLabel: timezoneLabel.trim() || 'UTC',
       latitude: parseOptionalCoord(latitudeText),
       longitude: parseOptionalCoord(longitudeText),
-      zoneOptions: parseZones(zonesText),
+      zoneOptions: zones,
     };
 
     setSaving(true);
@@ -346,7 +365,7 @@ export function ManageSitesModal({
                   Google Maps Site Pin
                 </span>
                 <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                  Search, use GPS, or click map to place pin
+                  Coordinates can be saved offline
                 </span>
               </div>
 
@@ -368,6 +387,13 @@ export function ManageSitesModal({
                 }}
               />
 
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="flex-1 text-xs">Paste coordinates from Google Maps
+                  <input className="mt-1 block w-full rounded border bg-transparent p-2" value={coordinatePair} onChange={e => setCoordinatePair(e.target.value)} placeholder="-17.8292, 31.0522" />
+                </label>
+                <button type="button" className="rounded border px-3 py-2 text-xs" onClick={applyCoordinatePair}>Use coordinates</button>
+              </div>
+              {coordinateError && <p role="alert" className="text-xs text-red-500">{coordinateError}</p>}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label
@@ -459,22 +485,21 @@ export function ManageSitesModal({
               </div>
             )}
 
-            <div>
-              <label
-                htmlFor="site-zones-input"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-              >
-                Monitored Zones (comma-separated)
+            <section className="space-y-2 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
+              <label className="block text-sm">Patrol areas
+                <select className="mt-1 block w-full rounded border bg-transparent p-2" value={selectedZone} onChange={e => setSelectedZone(e.target.value)}>
+                  <option value="">Choose an area</option>
+                  {zones.map(zone => <option key={zone}>{zone}</option>)}
+                </select>
               </label>
-              <textarea
-                id="site-zones-input"
-                rows={2}
-                value={zonesText}
-                onChange={(e) => setZonesText(e.target.value)}
-                placeholder="Main Gate, Loading Dock, Warehouse B, Perimeter Fence"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
-              />
-            </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="flex-1 text-sm">New area name
+                  <input className="mt-1 block w-full rounded border bg-transparent p-2" value={newZone} maxLength={80} onChange={e => setNewZone(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addZone(); } }} />
+                </label>
+                <button type="button" className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-50" disabled={!newZone.trim() || zones.some(zone => zone.toLowerCase() === newZone.trim().toLowerCase())} onClick={addZone}>Add area</button>
+              </div>
+              <p className="text-xs text-slate-500">Save the site to make added areas available in the patrol planner.</p>
+            </section>
 
             {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
             {savedNotice && (

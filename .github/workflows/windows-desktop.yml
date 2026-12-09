@@ -1,0 +1,76 @@
+name: Watchpost Windows desktop
+on:
+  push:
+    branches: [watchpost/windows-desktop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run lint
+      - name: Build local demo
+        run: bun run build
+        env:
+          VITE_DEMO_MODE: 'true'
+          VITE_WINDOWS_DEMO: 'true'
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          Move-Item dist desktop/windows/dist
+          go test ./desktop/windows/ebs.go ./desktop/windows/ebs_test.go
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags="-s -w" -o Watchpost.exe ./desktop/windows/main.go ./desktop/windows/ebs.go
+      - name: Smoke test packaged app
+        shell: pwsh
+        run: |
+          $app = Start-Process ./Watchpost.exe -ArgumentList '--no-browser' -PassThru
+          try {
+            $base = 'http://127.0.0.1:47831'
+            $ready = $false
+            foreach ($attempt in 1..30) {
+              try { $page = Invoke-WebRequest "$base/"; $ready = $true; break } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (!$ready -or $page.Content -notmatch 'Watchpost') { throw 'Control room failed to load' }
+            $script = [regex]::Match($page.Content, 'src="(/assets/[^"]+\.js)"').Groups[1].Value
+            if (!$script -or (Invoke-WebRequest "$base$script").StatusCode -ne 200) { throw 'Missing application bundle' }
+            if ((Invoke-WebRequest "$base/supervisor/demo").StatusCode -ne 200) { throw 'Supervisor failed to load' }
+            $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+            $profile = Join-Path $env:RUNNER_TEMP 'watchpost-render-check'
+            foreach ($view in @(@('/', 'Wand patrol control room'), @('/supervisor/demo', 'Watchpost Supervisor'))) {
+              $html = & $edge --headless --disable-gpu --no-first-run "--user-data-dir=$profile" '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' --virtual-time-budget=4000 --dump-dom "$base$($view[0])" 2>$null | Out-String
+              if (!$html.Contains($view[1])) { throw "Missing rendered sample view at $($view[0])" }
+            }
+            $socket = [Net.Sockets.TcpClient]::new('127.0.0.1', 47832)
+            try {
+              $stream = $socket.GetStream()
+              $stream.ReadTimeout = 4000
+              $xml = '<xml_cs><packet sq="1" id="CI" count="1" rep="1"><msg dt="at" sn="AT-CI" csts="2026-12-07 08:00:00" evt="READ" evtData="0x0102030405"/></packet></xml_cs>'
+              $bytes = [Text.Encoding]::UTF8.GetBytes($xml)
+              $stream.Write($bytes, 0, $bytes.Length)
+              $reply = [IO.StreamReader]::new($stream).ReadToEnd()
+              if (!$reply.Contains('<msg command="commit" sq="1"/>')) { throw 'OSM analyzer did not acknowledge the packet' }
+              $reads = Invoke-RestMethod "$base/api/ebs/reads"
+              if (!($reads | Where-Object { $_.serial -eq 'AT-CI' -and $_.data -eq '0x0102030405' })) { throw 'Read was not returned by the inbox' }
+            } finally { $socket.Dispose() }
+            $testProfile = Join-Path $env:RUNNER_TEMP 'watchpost-flow-check'
+            $browser = Start-Process $edge -ArgumentList @('--headless', '--no-first-run', '--remote-debugging-port=46927', ('--user-data-dir="' + $testProfile + '"'), '"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"', "$base/") -PassThru
+            try {
+              bun desktop/windows/verify-patrol.mjs 46927
+              if ($LASTEXITCODE -ne 0) { throw 'Patrol workflow check failed' }
+            } finally { Stop-Process -Id $browser.Id -ErrorAction SilentlyContinue }
+          } finally { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Watchpost-Windows-x64
+          path: Watchpost.exe
+          if-no-files-found: error

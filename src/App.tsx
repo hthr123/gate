@@ -11,6 +11,7 @@ import { DispatchCheckInModal } from './components/DispatchCheckInModal';
 import { GuardRosterView } from './components/GuardRosterView';
 import { GoogleMapsProvider } from './components/GoogleMapsProvider';
 import { IncidentsView } from './components/IncidentsView';
+import { WandPatrolView, clearWandPatrolDemo } from './components/WandPatrolView';
 import { LiveOperationsView } from './components/LiveOperationsView';
 import {
   IncidentPrefill,
@@ -102,6 +103,7 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'watchpost_console_v1';
+const WINDOWS_PATROL = import.meta.env.VITE_WINDOWS_DEMO === 'true' && typeof window !== 'undefined' && window.location.hostname === '127.0.0.1';
 const SUPERVISOR_ONLY = typeof window !== 'undefined' && (/^\/supervisor(?:\/|$)/i.test(window.location.pathname));
 const DEMO_MODE = !SUPERVISOR_ONLY && isDemoPreviewEnabled(
   import.meta.env.VITE_DEMO_MODE,
@@ -842,7 +844,7 @@ function WatchpostApp() {
 
   // Live Patrol Simulation Tick (1s interval)
   useEffect(() => {
-    if (!isSimulating || (!authUser && !DEMO_MODE)) return;
+    if (WINDOWS_PATROL || !isSimulating || (!authUser && !DEMO_MODE)) return;
 
     const timer = window.setInterval(() => {
       const scannedEvents: {
@@ -2172,8 +2174,12 @@ function WatchpostApp() {
             activeAlertCount={activeAlertCount}
             overdueCount={overdueGuardCount}
             isSimulating={isSimulating}
+            showSimulation={!WINDOWS_PATROL}
             onToggleSimulation={() => setIsSimulating((s) => !s)}
-            onResetDemo={handleResetDemo}
+            onResetDemo={() => {
+              handleResetDemo();
+              if (WINDOWS_PATROL) clearWandPatrolDemo();
+            }}
             allowDemoReset={!authUser}
             isAuthenticated={!!authUser}
             isDark={isDark}
@@ -2191,14 +2197,15 @@ function WatchpostApp() {
             <TopBar
               siteName={activeSite.name}
               activeTab={activeTab}
+              wandMode={WINDOWS_PATROL}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}
-              onOpenCheckInModal={() => setCheckInModalOpen(true)}
+              onOpenCheckInModal={() => WINDOWS_PATROL ? setActiveTab('live') : setCheckInModalOpen(true)}
               onOpenIncidentModal={() => {
                 setIncidentDefaultGuardId(selectedGuardId);
                 setIncidentPrefill(null);
                 setIncidentModalOpen(true);
               }}
-              onOpenScannerModal={() => {
+              onOpenScannerModal={WINDOWS_PATROL ? undefined : () => {
                 setScannerCheckpointId(null);
                 setQrScannerModalOpen(true);
               }}
@@ -2206,7 +2213,9 @@ function WatchpostApp() {
             />
 
             <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
-              {activeTab === 'live' && (
+              {activeTab === 'live' && (WINDOWS_PATROL ? (
+                <WandPatrolView key={activeSite.id} site={activeSite} guards={siteGuards} checkpoints={siteCheckpoints} onManageAreas={() => setManageSitesModalOpen(true)} />
+              ) : (
                 <LiveOperationsView
                   site={activeSite}
                   guards={siteGuards}
@@ -2240,7 +2249,7 @@ function WatchpostApp() {
                   onFetchSiteBriefing={handleFetchSiteBriefing}
                   onSaveSiteLocation={handleSaveActiveSiteLocation}
                 />
-              )}
+              ))}
 
           {activeTab === 'roster' && (
             <GuardRosterView
