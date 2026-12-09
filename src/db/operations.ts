@@ -10,11 +10,13 @@ import {
   sensors,
   shifts,
   sites,
+  weeklyRoster,
 } from './schema.ts';
 import type {
   ActivityLogEntry,
   Checkpoint,
   CheckpointStatus,
+  DayOfWeek,
   Guard,
   GuardStatus,
   Incident,
@@ -30,6 +32,7 @@ import type {
   SiteConfig,
   SiteId,
   SiteMapsBriefing,
+  WeeklyRosterEntry,
 } from '../types.ts';
 
 export interface WorkspacePayload {
@@ -42,6 +45,103 @@ export interface WorkspacePayload {
   sensors: SensorNode[];
   pushAlerts: PushAlert[];
   briefings?: Record<SiteId, SiteMapsBriefing>;
+  weeklyRoster?: WeeklyRosterEntry[];
+}
+
+/** True when a Postgres error is "relation does not exist" (42P01) —
+ * i.e. the weekly_roster table hasn't been migrated into this database
+ * yet. Callers use this to degrade gracefully (empty list / clear
+ * error) instead of taking down the whole workspace load. */
+function isMissingTableError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: string }).code === '42P01'
+  );
+}
+
+/** Loaded separately from the main workspace Promise.all so that a
+ * not-yet-migrated weekly_roster table degrades to an empty list
+ * instead of failing the whole workspace load. */
+export async function loadWeeklyRosterForUser(
+  uid: string
+): Promise<WeeklyRosterEntry[]> {
+  try {
+    const rows = await db
+      .select()
+      .from(weeklyRoster)
+      .where(eq(weeklyRoster.ownerUid, uid));
+    return rows.map((r) => ({
+      id: r.entryId,
+      siteId: r.siteId as SiteId,
+      dayOfWeek: r.dayOfWeek as DayOfWeek,
+      shiftName: r.shiftName as 'Morning' | 'Swing' | 'Night',
+      post: r.post,
+      guardId: r.guardId,
+      guardName: r.guardName,
+      callsign: r.callsign,
+    }));
+  } catch (error) {
+    if (isMissingTableError(error)) return [];
+    console.error('Database query failed in loadWeeklyRosterForUser:', error);
+    throw new Error('Failed to load weekly roster.', { cause: error });
+  }
+}
+
+export async function upsertWeeklyRosterEntry(
+  uid: string,
+  entry: WeeklyRosterEntry
+) {
+  try {
+    await db
+      .insert(weeklyRoster)
+      .values({
+        ownerUid: uid,
+        entryId: entry.id,
+        siteId: entry.siteId,
+        dayOfWeek: entry.dayOfWeek,
+        shiftName: entry.shiftName,
+        post: entry.post,
+        guardId: entry.guardId,
+        guardName: entry.guardName,
+        callsign: entry.callsign,
+      })
+      .onConflictDoUpdate({
+        target: [weeklyRoster.ownerUid, weeklyRoster.entryId],
+        set: {
+          siteId: entry.siteId,
+          dayOfWeek: entry.dayOfWeek,
+          shiftName: entry.shiftName,
+          post: entry.post,
+          guardId: entry.guardId,
+          guardName: entry.guardName,
+          callsign: entry.callsign,
+        },
+      });
+  } catch (error) {
+    if (isMissingTableError(error)) {
+      throw new Error(
+        'Weekly roster table has not been set up on this database yet — run the drizzle migration (npm run db:push) first.'
+      );
+    }
+    console.error('Database query failed in upsertWeeklyRosterEntry:', error);
+    throw new Error('Failed to update weekly roster entry.', { cause: error });
+  }
+}
+
+export async function deleteWeeklyRosterEntry(uid: string, entryId: string) {
+  try {
+    await db
+      .delete(weeklyRoster)
+      .where(
+        and(eq(weeklyRoster.ownerUid, uid), eq(weeklyRoster.entryId, entryId))
+      );
+  } catch (error) {
+    if (isMissingTableError(error)) return;
+    console.error('Database query failed in deleteWeeklyRosterEntry:', error);
+    throw new Error('Failed to delete weekly roster entry.', { cause: error });
+  }
 }
 
 export async function loadWorkspaceForUser(uid: string): Promise<WorkspacePayload | null> {

@@ -4,6 +4,8 @@ import {
   ArmoryWeaponRecord,
   Checkpoint,
   CheckpointStatus,
+  DAYS_OF_WEEK,
+  DayOfWeek,
   Guard,
   GuardStatus,
   Incident,
@@ -16,6 +18,7 @@ import {
   SiteConfig,
   SiteId,
   VisitorRecord,
+  WeeklyRosterEntry,
 } from '../types';
 
 export const SITES: Record<SiteId, SiteConfig> = {
@@ -815,6 +818,110 @@ export const INITIAL_SHIFTS: ShiftAssignment[] = [
   { id: 'sh-13', siteId: 'westside', shiftName: 'Night', window: '22:00–06:00', post: 'South Parking Deck', guardId: 'g-12', guardName: 'Devon Brooks', callsign: 'W-02', status: 'ACTIVE' },
   { id: 'sh-14', siteId: 'westside', shiftName: 'Night', window: '22:00–06:00', post: 'Ambulance Bay Gate', guardId: 'g-13', guardName: 'Nadia Alvarez', callsign: 'W-03', status: 'ACTIVE' },
   { id: 'sh-15', siteId: 'westside', shiftName: 'Night', window: '22:00–06:00', post: 'Research Wing', guardId: 'g-14', guardName: 'Tariq Hassan', callsign: 'W-04', status: 'ACTIVE' },
+];
+
+/** Rotates a fixed pool of [guardId, guardName, callsign] tuples across a
+ * week of posts so each day's weekly-roster seed shows genuinely
+ * different guard-to-post pairings, rather than the same lineup every
+ * day (which would defeat the point of a weekly roster). */
+function rotateWeek(
+  siteId: SiteId,
+  shiftName: 'Morning' | 'Swing' | 'Night',
+  window: string,
+  posts: string[],
+  guardPool: [string, string, string][],
+  idPrefix: string
+): WeeklyRosterEntry[] {
+  const entries: WeeklyRosterEntry[] = [];
+  DAYS_OF_WEEK.forEach((day, dayIndex) => {
+    posts.forEach((post, postIndex) => {
+      const [guardId, guardName, callsign] =
+        guardPool[(postIndex + dayIndex) % guardPool.length];
+      entries.push({
+        id: `${idPrefix}-${day}-${postIndex}`,
+        siteId,
+        dayOfWeek: day,
+        shiftName,
+        post,
+        guardId,
+        guardName,
+        callsign,
+      });
+    });
+  });
+  return entries;
+}
+
+export const INITIAL_WEEKLY_ROSTER: WeeklyRosterEntry[] = [
+  ...rotateWeek(
+    'northgate',
+    'Night',
+    '22:00–06:00',
+    [
+      'Outer Perimeter Loop',
+      'North Gatehouse',
+      'Dock Bays 1–6',
+      'Cold Storage Annex',
+      'Fleet Staging Lot',
+    ],
+    [
+      ['g-1', 'Marcus Vance', 'G-01'],
+      ['g-2', 'Sarah Jenkins', 'G-02'],
+      ['g-3', 'Michael Adebayo', 'G-03'],
+      ['g-4', 'Michelle Lee', 'G-04'],
+      ['g-5', 'Devon Brooks', 'G-05'],
+    ],
+    'wr-ng-night'
+  ),
+  ...rotateWeek(
+    'northgate',
+    'Morning',
+    '06:00–14:00',
+    ['North Gatehouse'],
+    [
+      ['g-6', 'Tariq Hassan', 'G-06'],
+      ['g-1', 'Marcus Vance', 'G-01'],
+    ],
+    'wr-ng-morning'
+  ),
+  ...rotateWeek(
+    'harborview',
+    'Night',
+    '22:00–06:00',
+    ['Concierge Desk', 'Lobby & Terrace Circuit', 'Service & Loading Ramp'],
+    [
+      ['g-7', 'Marcus Vance', 'H-01'],
+      ['g-8', 'Michelle Lee', 'H-02'],
+      ['g-9', 'Michael Adebayo', 'H-03'],
+    ],
+    'wr-hv-night'
+  ),
+  ...rotateWeek(
+    'harborview',
+    'Morning',
+    '06:00–14:00',
+    ['West Mezzanine'],
+    [['g-10', 'Claire Bennett', 'H-04']],
+    'wr-hv-morning'
+  ),
+  ...rotateWeek(
+    'westside',
+    'Night',
+    '22:00–06:00',
+    [
+      'Emergency Pavilion',
+      'South Parking Deck',
+      'Ambulance Bay Gate',
+      'Research Wing',
+    ],
+    [
+      ['g-11', 'Sarah Jenkins', 'W-01'],
+      ['g-12', 'Devon Brooks', 'W-02'],
+      ['g-13', 'Nadia Alvarez', 'W-03'],
+      ['g-14', 'Tariq Hassan', 'W-04'],
+    ],
+    'wr-ws-night'
+  ),
 ];
 
 export const INITIAL_SENSORS: SensorNode[] = [

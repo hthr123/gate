@@ -7,6 +7,7 @@ export type NavTab =
   | 'incidents'
   | 'alerts'
   | 'shifts'
+  | 'weeklyRoster'
   | 'reports'
   | 'passdown'
   | 'visitors'
@@ -227,6 +228,35 @@ export interface ShiftAssignment {
   guardName: string;
   callsign: string;
   status: ShiftStatus;
+}
+
+export type DayOfWeek = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
+
+export const DAYS_OF_WEEK: DayOfWeek[] = [
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+  'Sun',
+];
+
+/**
+ * A planned post/route assignment for a specific day of the week —
+ * the forward-looking weekly schedule guards check in advance, as
+ * distinct from ShiftAssignment, which tracks who is live/on-shift
+ * right now (with Clock In / Complete Shift actions).
+ */
+export interface WeeklyRosterEntry {
+  id: string;
+  siteId: SiteId;
+  dayOfWeek: DayOfWeek;
+  shiftName: 'Morning' | 'Swing' | 'Night';
+  post: string;
+  guardId: string;
+  guardName: string;
+  callsign: string;
 }
 
 export type VisitorPurpose =

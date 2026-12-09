@@ -25,6 +25,7 @@ import { ShiftsView } from './components/ShiftsView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { VisitorsView } from './components/VisitorsView';
+import { WeeklyRosterView } from './components/WeeklyRosterView';
 import {
   INITIAL_ACTIVITY,
   INITIAL_ARMORY_HANDOVERS,
@@ -37,6 +38,7 @@ import {
   INITIAL_SENSORS,
   INITIAL_SHIFTS,
   INITIAL_VISITORS,
+  INITIAL_WEEKLY_ROSTER,
   SITES,
 } from './data/seedData';
 import {
@@ -72,6 +74,7 @@ import {
   SiteMapsBriefing,
   VisitorRecord,
   WeaponCondition,
+  WeeklyRosterEntry,
 } from './types';
 import { notifyMapsQuotaExceeded } from './lib/googleMaps';
 import { formatClockNow } from './utils/formatters';
@@ -84,6 +87,7 @@ interface PersistedState {
   incidents: Incident[];
   activity: ActivityLogEntry[];
   shifts: ShiftAssignment[];
+  weeklyRoster: WeeklyRosterEntry[];
   sensors: SensorNode[];
   pushAlerts: PushAlert[];
   visitors: VisitorRecord[];
@@ -104,6 +108,7 @@ function getDefaultState(): PersistedState {
     incidents: INITIAL_INCIDENTS,
     activity: INITIAL_ACTIVITY,
     shifts: INITIAL_SHIFTS,
+    weeklyRoster: INITIAL_WEEKLY_ROSTER,
     sensors: INITIAL_SENSORS,
     pushAlerts: INITIAL_PUSH_ALERTS,
     visitors: INITIAL_VISITORS,
@@ -128,6 +133,7 @@ function loadInitialState(): PersistedState {
           incidents: parsed.incidents,
           activity: parsed.activity ?? INITIAL_ACTIVITY,
           shifts: parsed.shifts ?? INITIAL_SHIFTS,
+          weeklyRoster: parsed.weeklyRoster ?? INITIAL_WEEKLY_ROSTER,
           sensors: parsed.sensors ?? INITIAL_SENSORS,
           pushAlerts: parsed.pushAlerts ?? INITIAL_PUSH_ALERTS,
           visitors: parsed.visitors ?? INITIAL_VISITORS,
@@ -159,6 +165,9 @@ export default function App() {
   const [incidents, setIncidents] = useState<Incident[]>(initial.incidents);
   const [activity, setActivity] = useState<ActivityLogEntry[]>(initial.activity);
   const [shifts, setShifts] = useState<ShiftAssignment[]>(initial.shifts);
+  const [weeklyRoster, setWeeklyRoster] = useState<WeeklyRosterEntry[]>(
+    initial.weeklyRoster
+  );
   const [sensors, setSensors] = useState<SensorNode[]>(initial.sensors);
   const [pushAlerts, setPushAlerts] = useState<PushAlert[]>(initial.pushAlerts);
   const [visitors, setVisitors] = useState<VisitorRecord[]>(initial.visitors);
@@ -342,6 +351,7 @@ export default function App() {
           if (ws.sensors?.length) setSensors(ws.sensors);
           if (ws.pushAlerts) setPushAlerts(ws.pushAlerts);
           if (ws.shifts?.length) setShifts(ws.shifts);
+          if (ws.weeklyRoster?.length) setWeeklyRoster(ws.weeklyRoster);
           if (ws.activity?.length) setActivity(ws.activity);
           if (ws.briefings) {
             setSiteBriefings((prev) => ({ ...ws.briefings, ...prev }));
@@ -371,6 +381,7 @@ export default function App() {
         incidents,
         activity: activity.slice(0, 50),
         shifts,
+        weeklyRoster,
         sensors,
         pushAlerts: pushAlerts.slice(0, 30),
         visitors,
@@ -391,6 +402,7 @@ export default function App() {
     incidents,
     activity,
     shifts,
+    weeklyRoster,
     sensors,
     pushAlerts,
     visitors,
@@ -681,6 +693,9 @@ export default function App() {
   const siteIncidents = incidents.filter((i) => i.siteId === activeSiteId);
   const siteActivity = activity.filter((a) => a.siteId === activeSiteId);
   const siteShifts = shifts.filter((s) => s.siteId === activeSiteId);
+  const siteWeeklyRoster = weeklyRoster.filter(
+    (e) => e.siteId === activeSiteId
+  );
   const siteSensors = sensors.filter((s) => s.siteId === activeSiteId);
   const sitePushAlerts = pushAlerts.filter((p) => p.siteId === activeSiteId);
   const siteVisitors = visitors.filter((v) => v.siteId === activeSiteId);
@@ -1187,6 +1202,7 @@ export default function App() {
       incidents,
       activity,
       shifts,
+      weeklyRoster,
       sensors,
       pushAlerts,
       visitors,
@@ -1215,6 +1231,7 @@ export default function App() {
     if (backupState.incidents) setIncidents(backupState.incidents);
     if (backupState.activity) setActivity(backupState.activity);
     if (backupState.shifts) setShifts(backupState.shifts);
+    if (backupState.weeklyRoster) setWeeklyRoster(backupState.weeklyRoster);
     if (backupState.sensors) setSensors(backupState.sensors);
     if (backupState.pushAlerts) setPushAlerts(backupState.pushAlerts);
     if (backupState.visitors) setVisitors(backupState.visitors);
@@ -1446,6 +1463,28 @@ export default function App() {
     void authedFetch('/api/ops/shifts', {
       method: 'PATCH',
       body: JSON.stringify({ shift: updatedShift, guard: updatedGuard }),
+    }).catch(console.error);
+  };
+
+  const handleUpsertWeeklyRosterEntry = (entry: WeeklyRosterEntry) => {
+    setWeeklyRoster((prev) => {
+      const exists = prev.some((e) => e.id === entry.id);
+      return exists
+        ? prev.map((e) => (e.id === entry.id ? entry : e))
+        : [...prev, entry];
+    });
+
+    void authedFetch('/api/ops/weekly-roster', {
+      method: 'PATCH',
+      body: JSON.stringify({ entry }),
+    }).catch(console.error);
+  };
+
+  const handleDeleteWeeklyRosterEntry = (entryId: string) => {
+    setWeeklyRoster((prev) => prev.filter((e) => e.id !== entryId));
+
+    void authedFetch(`/api/ops/weekly-roster/${entryId}`, {
+      method: 'DELETE',
     }).catch(console.error);
   };
 
@@ -1705,6 +1744,7 @@ export default function App() {
     setIncidents(defaults.incidents);
     setActivity(defaults.activity);
     setShifts(defaults.shifts);
+    setWeeklyRoster(defaults.weeklyRoster);
     setSensors(defaults.sensors);
     setPushAlerts(defaults.pushAlerts);
     setVisitors(defaults.visitors);
@@ -1973,6 +2013,18 @@ export default function App() {
               guards={siteGuards}
               routes={activeSite.patrolRoutes}
               onUpdateShiftStatus={handleUpdateShiftStatus}
+            />
+          )}
+
+          {activeTab === 'weeklyRoster' && (
+            <WeeklyRosterView
+              siteId={activeSiteId}
+              siteName={activeSite.name}
+              entries={siteWeeklyRoster}
+              guards={siteGuards}
+              routes={activeSite.patrolRoutes}
+              onUpsertEntry={handleUpsertWeeklyRosterEntry}
+              onDeleteEntry={handleDeleteWeeklyRosterEntry}
             />
           )}
 

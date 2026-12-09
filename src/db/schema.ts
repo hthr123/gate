@@ -220,6 +220,33 @@ export const shifts = pgTable(
   ]
 );
 
+/** The forward-looking weekly schedule (who covers which post on which
+ * day of the week) — separate from `shifts`, which tracks who is
+ * live/on-shift right now with Clock In / Complete Shift actions. */
+export const weeklyRoster = pgTable(
+  'weekly_roster',
+  {
+    pk: serial('pk').primaryKey(),
+    ownerUid: text('owner_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    entryId: text('entry_id').notNull(),
+    siteId: text('site_id').notNull(),
+    dayOfWeek: text('day_of_week').notNull(),
+    shiftName: text('shift_name').notNull(),
+    post: text('post').notNull(),
+    guardId: text('guard_id').notNull(),
+    guardName: text('guard_name').notNull(),
+    callsign: text('callsign').notNull(),
+  },
+  (table) => [
+    uniqueIndex('weekly_roster_owner_entry_idx').on(
+      table.ownerUid,
+      table.entryId
+    ),
+  ]
+);
+
 export const activityLogs = pgTable(
   'activity_logs',
   {

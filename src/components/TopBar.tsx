@@ -22,6 +22,7 @@ const TAB_LABELS: Record<NavTab, string> = {
   alerts: 'Push Alerts & Sensors',
   incidents: 'Incident Log',
   shifts: 'Shift Schedule',
+  weeklyRoster: 'Weekly Roster',
   reports: 'Daily Patrol Reports (DAR)',
 };
 

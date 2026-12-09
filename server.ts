@@ -6,10 +6,12 @@ import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   bootstrapWorkspaceForUser,
+  deleteWeeklyRosterEntry,
   findCheckpointByCode,
   findGuardByCardUid,
   insertActivityLogRecord,
   insertIncidentRecord,
+  loadWeeklyRosterForUser,
   loadWorkspaceForUser,
   saveMapsBriefingRecord,
   updateIncidentRecordStatus,
@@ -19,6 +21,7 @@ import {
   upsertSensorRecord,
   upsertShiftRecord,
   upsertSiteRecord,
+  upsertWeeklyRosterEntry,
   type WorkspacePayload,
 } from './src/db/operations.ts';
 import { CheckpointStatus, GuardStatus } from './src/types.ts';
@@ -33,6 +36,7 @@ import type {
   SensorNode,
   ShiftAssignment,
   SiteConfig,
+  WeeklyRosterEntry,
 } from './src/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -91,7 +95,13 @@ async function startServer() {
         res.json({ empty: true });
         return;
       }
-      res.json({ empty: false, workspace });
+      // Loaded separately so a not-yet-migrated weekly_roster table
+      // degrades to an empty list instead of failing the whole response.
+      const weeklyRosterEntries = await loadWeeklyRosterForUser(uid);
+      res.json({
+        empty: false,
+        workspace: { ...workspace, weeklyRoster: weeklyRosterEntries },
+      });
     } catch (error) {
       console.error('GET /api/ops/workspace error:', error);
       res.status(500).json({ error: 'Unable to load workspace data.' });
@@ -421,6 +431,41 @@ async function startServer() {
     } catch (error) {
       console.error('PATCH /api/ops/shifts error:', error);
       res.status(500).json({ error: 'Unable to update shift.' });
+    }
+  });
+
+  // Create/update a weekly-roster entry (planned post for a day of the week)
+  app.patch('/api/ops/weekly-roster', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const { entry } = req.body as { entry?: WeeklyRosterEntry };
+      if (!entry || !entry.id) {
+        res.status(400).json({ error: 'Invalid weekly roster entry payload.' });
+        return;
+      }
+      await upsertWeeklyRosterEntry(uid, entry);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('PATCH /api/ops/weekly-roster error:', error);
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Unable to update weekly roster entry.',
+      });
+    }
+  });
+
+  // Remove a weekly-roster entry
+  app.delete('/api/ops/weekly-roster/:entryId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const { entryId } = req.params;
+      await deleteWeeklyRosterEntry(uid, entryId);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('DELETE /api/ops/weekly-roster error:', error);
+      res.status(500).json({ error: 'Unable to delete weekly roster entry.' });
     }
   });
 

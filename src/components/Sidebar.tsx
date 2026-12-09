@@ -2,6 +2,7 @@ import {
   Activity,
   BellRing,
   CalendarClock,
+  CalendarRange,
   CheckSquare,
   ClipboardCheck,
   Cloud,
@@ -83,6 +84,7 @@ export function Sidebar({
     { id: 'armory', label: 'Armory & Firearms', icon: Shield },
     { id: 'passdown', label: 'Pass-Down Log', icon: ClipboardCheck },
     { id: 'shifts', label: 'Shift Schedule', icon: CalendarClock },
+    { id: 'weeklyRoster', label: 'Weekly Roster', icon: CalendarRange },
     { id: 'reports', label: 'Reports & DAR', icon: FileBarChart2 },
   ];
 
