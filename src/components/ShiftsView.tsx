@@ -1,11 +1,12 @@
+import { useState } from 'react';
 import { CalendarClock, CheckCircle2, ImageDown, MessageCircle, Play } from 'lucide-react';
 import { Guard, ShiftAssignment, ShiftStatus } from '../types';
 import {
   buildRosterMessage,
   buildWhatsAppShareUrl,
-  downloadCanvasAsPng,
   PatrolRouteOption,
   renderRosterImage,
+  shareOrDownloadRosterImage,
 } from '../utils/rosterExport';
 
 interface ShiftsViewProps {
@@ -23,16 +24,36 @@ export function ShiftsView({
   routes,
   onUpdateShiftStatus,
 }: ShiftsViewProps) {
+  const [imageShareNote, setImageShareNote] = useState<string | null>(null);
+
   const handleShareToWhatsApp = () => {
     const message = buildRosterMessage(siteName, shifts, guards, routes);
     window.open(buildWhatsAppShareUrl(message), '_blank', 'noopener,noreferrer');
   };
 
-  const handleDownloadImage = () => {
+  const handleShareImage = async () => {
     const canvas = renderRosterImage(siteName, shifts, guards, routes);
     const safeSiteName = siteName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const dateStamp = new Date().toISOString().slice(0, 10);
-    downloadCanvasAsPng(canvas, `watchpost-roster-${safeSiteName}-${dateStamp}.png`);
+    const filename = `watchpost-roster-${safeSiteName}-${dateStamp}.png`;
+
+    setImageShareNote(null);
+    try {
+      const result = await shareOrDownloadRosterImage(
+        canvas,
+        filename,
+        `Watchpost Roster — ${siteName}`
+      );
+      if (result === 'downloaded') {
+        setImageShareNote(
+          'Saved to your Downloads folder — attach it in WhatsApp yourself (your browser/device doesn\'t support sharing a file directly).'
+        );
+      } else if (result === 'shared') {
+        setImageShareNote(null);
+      }
+    } catch {
+      setImageShareNote('Could not generate the roster image. Try again.');
+    }
   };
 
   const shiftGroups: ('Night' | 'Morning' | 'Swing')[] = [
@@ -75,27 +96,34 @@ export function ShiftsView({
             Manage post coverage across Night, Morning, and Swing rotations
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadImage}
-            disabled={shifts.length === 0}
-            title="Downloads the roster and routes as a PNG image — attach it in WhatsApp (or anywhere else) yourself"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-slate-700 text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-          >
-            <ImageDown className="h-3.5 w-3.5" />
-            <span>Download as Image</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleShareToWhatsApp}
-            disabled={shifts.length === 0}
-            title="Opens WhatsApp with the roster and routes pre-filled — pick the site group and tap send"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            <span>Share Roster to WhatsApp</span>
-          </button>
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleShareImage}
+              disabled={shifts.length === 0}
+              title="Shares the roster image via your device's Share sheet (WhatsApp included, on supported devices); falls back to a download otherwise"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-slate-700 text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <ImageDown className="h-3.5 w-3.5" />
+              <span>Share Image</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareToWhatsApp}
+              disabled={shifts.length === 0}
+              title="Opens WhatsApp with the roster and routes pre-filled — pick the site group and tap send"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>Share Roster to WhatsApp</span>
+            </button>
+          </div>
+          {imageShareNote && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400 max-w-xs text-right">
+              {imageShareNote}
+            </p>
+          )}
         </div>
       </div>
 

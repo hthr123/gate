@@ -331,3 +331,65 @@ export function downloadCanvasAsPng(
   link.href = canvas.toDataURL('image/png');
   link.click();
 }
+
+/** Converts a canvas to a PNG File, for the Web Share API (which only
+ * accepts File/Blob, not a data URL). */
+function canvasToPngFile(
+  canvas: HTMLCanvasElement,
+  filename: string
+): Promise<File> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('Could not render roster image.'));
+        return;
+      }
+      resolve(new File([blob], filename, { type: 'image/png' }));
+    }, 'image/png');
+  });
+}
+
+/**
+ * Shares a roster image using the browser/OS native Share sheet (same
+ * one a phone uses for "Share to..." — on mobile this lists WhatsApp
+ * directly, turning it into a single tap). Falls back to a plain
+ * download when the Web Share API or file-sharing isn't supported
+ * (common on desktop browsers), since there's no other way to push a
+ * file into WhatsApp from a web page.
+ *
+ * Returns which path was taken, so the UI can tell the user what
+ * happened (e.g. "saved to Downloads" vs. nothing further needed).
+ */
+export async function shareOrDownloadRosterImage(
+  canvas: HTMLCanvasElement,
+  filename: string,
+  shareText: string
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const file = await canvasToPngFile(canvas, filename);
+
+  const nav = navigator as Navigator & {
+    canShare?: (data: { files: File[] }) => boolean;
+    share?: (data: {
+      files: File[];
+      title?: string;
+      text?: string;
+    }) => Promise<void>;
+  };
+
+  if (nav.canShare?.({ files: [file] }) && nav.share) {
+    try {
+      await nav.share({ files: [file], title: 'Watchpost Roster', text: shareText });
+      return 'shared';
+    } catch (error) {
+      // AbortError means the user backed out of the share sheet themselves —
+      // that's not a failure, just don't also force a download on them.
+      if (error instanceof Error && error.name === 'AbortError') {
+        return 'cancelled';
+      }
+      // Any other failure (e.g. share sheet errored): fall through to download.
+    }
+  }
+
+  downloadCanvasAsPng(canvas, filename);
+  return 'downloaded';
+}
