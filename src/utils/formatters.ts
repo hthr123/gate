@@ -1,9 +1,36 @@
 import {
   CheckpointStatus,
+  DayOfWeek,
   GuardStatus,
   IncidentSeverity,
   IncidentStatus,
 } from '../types';
+
+const JS_DAY_INDEX_TO_DAY_OF_WEEK: DayOfWeek[] = [
+  'Sun',
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+];
+
+/** Today's day of week as our Mon-Sun DayOfWeek type (JS's getDay()
+ * starts the week on Sunday, so this remaps it). */
+export function getTodayDayOfWeek(date: Date = new Date()): DayOfWeek {
+  return JS_DAY_INDEX_TO_DAY_OF_WEEK[date.getDay()];
+}
+
+export function shiftWindowLabel(
+  shiftName: 'Morning' | 'Swing' | 'Night'
+): string {
+  return shiftName === 'Night'
+    ? '22:00–06:00'
+    : shiftName === 'Morning'
+    ? '06:00–14:00'
+    : '14:00–22:00';
+}
 
 export function formatDuration(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));

@@ -1,6 +1,13 @@
 import { useState } from 'react';
-import { CalendarClock, CheckCircle2, ImageDown, MessageCircle, Play } from 'lucide-react';
-import { Guard, ShiftAssignment, ShiftStatus } from '../types';
+import {
+  CalendarClock,
+  CalendarRange,
+  CheckCircle2,
+  ImageDown,
+  MessageCircle,
+  Play,
+} from 'lucide-react';
+import { Guard, ShiftAssignment, ShiftStatus, WeeklyRosterEntry } from '../types';
 import {
   buildRosterMessage,
   buildWhatsAppShareUrl,
@@ -15,6 +22,11 @@ interface ShiftsViewProps {
   guards: Guard[];
   routes: PatrolRouteOption[];
   onUpdateShiftStatus: (shiftId: string, nextStatus: ShiftStatus) => void;
+  /** Today's Weekly Roster entries that don't have a matching live
+   * shift yet — offered as one-click "create from plan" items so the
+   * operator doesn't have to re-enter what was already planned. */
+  unscheduledPlanEntries: WeeklyRosterEntry[];
+  onCreateShiftFromPlan: (entry: WeeklyRosterEntry) => void;
 }
 
 export function ShiftsView({
@@ -23,6 +35,8 @@ export function ShiftsView({
   guards,
   routes,
   onUpdateShiftStatus,
+  unscheduledPlanEntries,
+  onCreateShiftFromPlan,
 }: ShiftsViewProps) {
   const [imageShareNote, setImageShareNote] = useState<string | null>(null);
 
@@ -126,6 +140,37 @@ export function ShiftsView({
           )}
         </div>
       </div>
+
+      {unscheduledPlanEntries.length > 0 && (
+        <div className="rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/20 px-4 py-3 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-blue-800 dark:text-blue-300">
+            <CalendarRange className="h-3.5 w-3.5" />
+            <span>Planned for today, not yet on this schedule</span>
+          </div>
+          <ul className="space-y-1.5">
+            {unscheduledPlanEntries.map((entry) => (
+              <li
+                key={entry.id}
+                className="flex items-center justify-between gap-3 text-xs"
+              >
+                <span className="text-slate-700 dark:text-slate-300">
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {entry.callsign} {entry.guardName}
+                  </span>{' '}
+                  — {entry.shiftName} · {entry.post}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onCreateShiftFromPlan(entry)}
+                  className="shrink-0 px-2.5 py-1 rounded-md text-[11px] font-medium bg-blue-600 text-white hover:bg-blue-700"
+                >
+                  Add to Schedule
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="space-y-5">
         {shiftGroups.map((group) => {

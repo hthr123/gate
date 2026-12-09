@@ -77,7 +77,11 @@ import {
   WeeklyRosterEntry,
 } from './types';
 import { notifyMapsQuotaExceeded } from './lib/googleMaps';
-import { formatClockNow } from './utils/formatters';
+import {
+  formatClockNow,
+  getTodayDayOfWeek,
+  shiftWindowLabel,
+} from './utils/formatters';
 
 interface PersistedState {
   sites: Record<SiteId, SiteConfig>;
@@ -695,6 +699,20 @@ export default function App() {
   const siteShifts = shifts.filter((s) => s.siteId === activeSiteId);
   const siteWeeklyRoster = weeklyRoster.filter(
     (e) => e.siteId === activeSiteId
+  );
+  const todayDayOfWeek = getTodayDayOfWeek();
+  const todaysPlannedEntries = siteWeeklyRoster.filter(
+    (e) => e.dayOfWeek === todayDayOfWeek
+  );
+  // Weekly-roster entries for today that have no matching live shift yet
+  // (matched by guard + shift type, since ShiftAssignment has no date
+  // field) — these are offered as one-click "create from plan" items on
+  // the Shift Schedule tab.
+  const todaysUnscheduledPlanEntries = todaysPlannedEntries.filter(
+    (entry) =>
+      !siteShifts.some(
+        (sh) => sh.guardId === entry.guardId && sh.shiftName === entry.shiftName
+      )
   );
   const siteSensors = sensors.filter((s) => s.siteId === activeSiteId);
   const sitePushAlerts = pushAlerts.filter((p) => p.siteId === activeSiteId);
@@ -1435,16 +1453,31 @@ export default function App() {
       prev.map((sh) => (sh.id === shiftId ? updatedShift : sh))
     );
 
+    // On clock-in, pull today's planned route from the Weekly Roster
+    // (if one exists for this guard/shift) so the operator doesn't have
+    // to re-enter the route that was already planned for the week.
+    const todaysPlan = weeklyRoster.find(
+      (e) =>
+        e.siteId === targetShift.siteId &&
+        e.guardId === targetShift.guardId &&
+        e.shiftName === targetShift.shiftName &&
+        e.dayOfWeek === getTodayDayOfWeek()
+    );
+
     let updatedGuard: Guard | undefined;
     setGuards((prev) =>
       prev.map((g) => {
         if (g.id !== targetShift.guardId) return g;
         if (nextStatus === 'ACTIVE') {
+          const routeId = todaysPlan ? todaysPlan.routeId : g.routeId;
           updatedGuard = {
             ...g,
-            status: g.routeId ? GuardStatus.ON_PATROL : GuardStatus.STATIONARY,
+            routeId,
+            status: routeId ? GuardStatus.ON_PATROL : GuardStatus.STATIONARY,
             lastCheckInSecAgo: 0,
-            notes: `Clocked in for ${targetShift.shiftName} shift at ${formatClockNow()}`,
+            notes: todaysPlan
+              ? `Clocked in for ${targetShift.shiftName} shift at ${formatClockNow()} — route applied from this week's plan`
+              : `Clocked in for ${targetShift.shiftName} shift at ${formatClockNow()}`,
           };
           return updatedGuard;
         }
@@ -1463,6 +1496,27 @@ export default function App() {
     void authedFetch('/api/ops/shifts', {
       method: 'PATCH',
       body: JSON.stringify({ shift: updatedShift, guard: updatedGuard }),
+    }).catch(console.error);
+  };
+
+  const handleCreateShiftFromPlan = (entry: WeeklyRosterEntry) => {
+    const newShift: ShiftAssignment = {
+      id: `sh-${entry.id}-${Date.now()}`,
+      siteId: entry.siteId,
+      shiftName: entry.shiftName,
+      window: shiftWindowLabel(entry.shiftName),
+      post: entry.post,
+      guardId: entry.guardId,
+      guardName: entry.guardName,
+      callsign: entry.callsign,
+      status: 'SCHEDULED',
+    };
+
+    setShifts((prev) => [...prev, newShift]);
+
+    void authedFetch('/api/ops/shifts', {
+      method: 'PATCH',
+      body: JSON.stringify({ shift: newShift }),
     }).catch(console.error);
   };
 
@@ -2013,6 +2067,8 @@ export default function App() {
               guards={siteGuards}
               routes={activeSite.patrolRoutes}
               onUpdateShiftStatus={handleUpdateShiftStatus}
+              unscheduledPlanEntries={todaysUnscheduledPlanEntries}
+              onCreateShiftFromPlan={handleCreateShiftFromPlan}
             />
           )}
 
