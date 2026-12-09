@@ -7,6 +7,8 @@ import type { Guard, IncidentPhoto } from '../types';
 import { VehiclesView } from './VehiclesView';
 import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { auth } from '../lib/firebase';
+import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
+import { OperatorPresencePanel } from './OperatorPresencePanel';
 import { IncidentSeverity, IncidentStatus, type ActivityLogEntry, type PushAlert, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
@@ -31,6 +33,7 @@ const makeId = () => 'INC-' + crypto.randomUUID();
 
 export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSignOut, onSwitchSite }: Props) {
   const base = '/api/ops/organisations/' + assignedSite.companyId + '/sites/' + assignedSite.sitePk;
+  usePresenceHeartbeat(authedFetch, base);
   const [vehicleRegisterOpen, setVehicleRegisterOpen] = useState(false);
   const [site, setSite] = useState<SiteConfig | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
@@ -388,6 +391,8 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       {pendingScans > 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{pendingScans} checkpoint scan(s) awaiting verification. <button type="button" className="underline" onClick={() => void flushScans()}>Retry upload</button></p>}
       {scanWarning && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{scanWarning}</p>}
       {queuedCount > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{queuedCount} incident report(s) awaiting server confirmation. Keep this device secure and do not clear browser storage.<button type="button" className="ml-2 underline" onClick={() => void flushQueue()}>Retry upload</button></div>}
+
+      {assignedSite.role === 'site_supervisor' && <OperatorPresencePanel authedFetch={authedFetch} base={base} />}
 
       {assignedSite.role === 'site_supervisor' && (
         <section className="rounded-xl border p-4">

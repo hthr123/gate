@@ -153,6 +153,7 @@ export const siteAssignments = pgTable(
     status: text('status').notNull().default('active'),
     assignedAt: timestamp('assigned_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    lastHeartbeatAt: timestamp('last_heartbeat_at', { withTimezone: true }),
   },
   (table) => [
     uniqueIndex('site_assignments_site_user_idx').on(table.sitePk, table.userUid),

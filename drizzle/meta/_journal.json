@@ -148,6 +148,13 @@
       "when": 1796083220000,
       "tag": "0021_guard_card_uid_column",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796083230000,
+      "tag": "0022_site_assignment_presence",
+      "breakpoints": true
     }
   ]
 }

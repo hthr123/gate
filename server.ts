@@ -31,7 +31,7 @@ import { GoogleGenAI } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { findRecentPilotGuardAccount, getOrCreateUser } from './src/db/users.ts';
-import { listAssignedSitesForUser, resolveAssignedSiteContext } from './src/db/site-access.ts';
+import { listAssignedSitesForUser, listSitePresence, recordPresenceHeartbeat, resolveAssignedSiteContext } from './src/db/site-access.ts';
 import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
@@ -609,7 +609,51 @@ async function startServer() {
     }
   });
 
+  app.post('/api/ops/organisations/:companyId/sites/:sitePk/presence/heartbeat', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or site ID.' });
+        return;
+      }
+      const result = await recordPresenceHeartbeat(req.user!.uid, companyId, sitePk);
+      res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to send presence for this site.' });
+        return;
+      }
+      console.error('POST presence heartbeat error:', error);
+      res.status(500).json({ error: 'Unable to record presence heartbeat.' });
+    }
+  });
 
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/presence', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or site ID.' });
+        return;
+      }
+      const presence = await listSitePresence(req.user!.uid, companyId, sitePk);
+      res.json({ presence });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to view presence for this site.' });
+        return;
+      }
+      console.error('GET site presence error:', error);
+      res.status(500).json({ error: 'Unable to load site presence.' });
+    }
+  });
 
   app.get('/api/ops/organisations/:companyId/sites/:sitePk/my-roster', requireAuth, async (req: AuthRequest, res) => {
     try {

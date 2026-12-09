@@ -1,8 +1,14 @@
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { db } from './index.ts';
 import { canPerformSiteAction, isSiteRole, type SiteOperationalAction } from './site-access-policy.ts';
-import { clients, companies, siteAssignments, sites } from './schema.ts';
+import { clients, companies, siteAssignments, sites, users } from './schema.ts';
 import type { SiteRole } from '../types/organisation.ts';
+
+/** How long an assigned user can go without a heartbeat before they're flagged
+ * as inactive on a supervisor's live view. Kept here, not hardcoded on the
+ * client, so the threshold has one source of truth for both the read endpoint
+ * and anything else that needs to reason about staleness. */
+export const PRESENCE_INACTIVITY_THRESHOLD_MS = 20 * 60 * 1000;
 
 export interface AssignedSiteContext {
   sitePk: number;
@@ -108,4 +114,84 @@ export async function listAssignedSitesForUser(actorUid: string) {
   return rows.filter((row) =>
     isSiteRole(row.role) && (canPerformSiteAction(row.role, 'view_site_workspace') || canPerformSiteAction(row.role, 'gatehouse_view'))
   );
+}
+
+/**
+ * Records that an assigned guard/supervisor/gatehouse operator is actively
+ * using their site portal right now. This is the only signal that catches an
+ * operator who has simply stopped responding (fallen asleep, device locked,
+ * walked off) during a quiet stretch with no visitors, vehicles or
+ * checkpoints due - none of which would otherwise show up anywhere.
+ */
+export async function recordPresenceHeartbeat(
+  actorUid: string,
+  companyId: number,
+  sitePk: number
+): Promise<{ recordedAt: string }> {
+  await resolveAssignedSiteContext(actorUid, companyId, sitePk, 'presence_heartbeat');
+  const now = new Date();
+  await db.update(siteAssignments)
+    .set({ lastHeartbeatAt: now, updatedAt: now })
+    .where(and(
+      eq(siteAssignments.sitePk, sitePk),
+      eq(siteAssignments.userUid, actorUid),
+      eq(siteAssignments.status, 'active'),
+    ));
+  return { recordedAt: now.toISOString() };
+}
+
+export interface SitePresenceEntry {
+  assignmentId: number;
+  userUid: string;
+  email: string;
+  displayName: string | null;
+  role: SiteRole;
+  lastHeartbeatAt: string | null;
+  isStale: boolean;
+}
+
+/**
+ * Lists every actively-assigned guard/supervisor/gatehouse operator at a site
+ * with their last heartbeat, for a supervisor's live view. `isStale` is
+ * computed server-side against PRESENCE_INACTIVITY_THRESHOLD_MS so the
+ * threshold can change in one place without the client needing to know it.
+ */
+export async function listSitePresence(
+  actorUid: string,
+  companyId: number,
+  sitePk: number
+): Promise<SitePresenceEntry[]> {
+  await resolveAssignedSiteContext(actorUid, companyId, sitePk, 'presence_view');
+  const rows = await db.select({
+    assignmentId: siteAssignments.id,
+    userUid: siteAssignments.userUid,
+    email: users.email,
+    displayName: users.displayName,
+    role: siteAssignments.role,
+    lastHeartbeatAt: siteAssignments.lastHeartbeatAt,
+  })
+    .from(siteAssignments)
+    .innerJoin(users, eq(siteAssignments.userUid, users.uid))
+    .where(and(
+      eq(siteAssignments.sitePk, sitePk),
+      eq(siteAssignments.status, 'active'),
+    ))
+    .orderBy(desc(siteAssignments.lastHeartbeatAt));
+
+  const now = Date.now();
+  return rows
+    .filter((row): row is typeof row & { role: SiteRole } => isSiteRole(row.role))
+    .map((row) => {
+      const lastHeartbeatAt = row.lastHeartbeatAt ? row.lastHeartbeatAt.toISOString() : null;
+      const ageMs = row.lastHeartbeatAt ? now - row.lastHeartbeatAt.getTime() : Number.POSITIVE_INFINITY;
+      return {
+        assignmentId: row.assignmentId,
+        userUid: row.userUid,
+        email: row.email,
+        displayName: row.displayName,
+        role: row.role,
+        lastHeartbeatAt,
+        isStale: ageMs > PRESENCE_INACTIVITY_THRESHOLD_MS,
+      };
+    });
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GatehouseView } from './GatehouseView';
+import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import type { SiteConfig, VisitorRecord } from '../types';
 
 export interface AssignedGatehouseSite {
@@ -22,6 +23,7 @@ export function AssignedGatehousePortal({ assignedSite, authedFetch, onSignOut, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const base = '/api/ops/organisations/' + assignedSite.companyId + '/sites/' + assignedSite.sitePk;
+  usePresenceHeartbeat(authedFetch, base);
   const site = useMemo<SiteConfig>(() => ({
     id: assignedSite.siteId,
     name: assignedSite.name,
