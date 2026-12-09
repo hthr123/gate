@@ -156,7 +156,7 @@ async function startServer() {
         typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
         (legalName != null && (typeof legalName !== 'string' || legalName.length > 200)) ||
         (registrationNumber != null && (typeof registrationNumber !== 'string' || registrationNumber.length > 100)) ||
-        (defaultCurrency != null && (typeof defaultCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(defaultCurrency))),
+        (defaultCurrency != null && (typeof defaultCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(defaultCurrency))) ||
         (supportedCurrencies != null && (!Array.isArray(supportedCurrencies) || supportedCurrencies.length === 0 || supportedCurrencies.length > 20 || supportedCurrencies.some((code: unknown) => typeof code !== 'string' || !/^[A-Za-z]{3}$/.test(code))))
       ) {
         res.status(400).json({ error: 'Invalid organisation details.' });
