@@ -1,17 +1,31 @@
-import { CalendarClock, CheckCircle2, Play } from 'lucide-react';
-import { ShiftAssignment, ShiftStatus } from '../types';
+import { CalendarClock, CheckCircle2, MessageCircle, Play } from 'lucide-react';
+import { Guard, ShiftAssignment, ShiftStatus } from '../types';
+import {
+  buildRosterMessage,
+  buildWhatsAppShareUrl,
+  PatrolRouteOption,
+} from '../utils/rosterExport';
 
 interface ShiftsViewProps {
   siteName: string;
   shifts: ShiftAssignment[];
+  guards: Guard[];
+  routes: PatrolRouteOption[];
   onUpdateShiftStatus: (shiftId: string, nextStatus: ShiftStatus) => void;
 }
 
 export function ShiftsView({
   siteName,
   shifts,
+  guards,
+  routes,
   onUpdateShiftStatus,
 }: ShiftsViewProps) {
+  const handleShareToWhatsApp = () => {
+    const message = buildRosterMessage(siteName, shifts, guards, routes);
+    window.open(buildWhatsAppShareUrl(message), '_blank', 'noopener,noreferrer');
+  };
+
   const shiftGroups: ('Night' | 'Morning' | 'Swing')[] = [
     'Night',
     'Morning',
@@ -43,13 +57,25 @@ export function ShiftsView({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-          24-Hour Shift Schedule · {siteName}
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Manage post coverage across Night, Morning, and Swing rotations
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+            24-Hour Shift Schedule · {siteName}
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Manage post coverage across Night, Morning, and Swing rotations
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleShareToWhatsApp}
+          disabled={shifts.length === 0}
+          title="Opens WhatsApp with the roster and routes pre-filled — pick the site group and tap send"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+        >
+          <MessageCircle className="h-3.5 w-3.5" />
+          <span>Share Roster to WhatsApp</span>
+        </button>
       </div>
 
       <div className="space-y-5">

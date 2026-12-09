@@ -1970,6 +1970,8 @@ export default function App() {
             <ShiftsView
               siteName={activeSite.name}
               shifts={siteShifts}
+              guards={siteGuards}
+              routes={activeSite.patrolRoutes}
               onUpdateShiftStatus={handleUpdateShiftStatus}
             />
           )}
