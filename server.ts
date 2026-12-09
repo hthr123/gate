@@ -32,6 +32,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { findRecentPilotGuardAccount, getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, listSitePresence, recordPresenceHeartbeat, resolveAssignedSiteContext } from './src/db/site-access.ts';
+import { getOperatorPerformanceSummary } from './src/db/operator-performance.ts';
 import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
@@ -652,6 +653,40 @@ async function startServer() {
       }
       console.error('GET site presence error:', error);
       res.status(500).json({ error: 'Unable to load site presence.' });
+    }
+  });
+
+  app.get('/api/ops/organisations/:companyId/sites/:sitePk/operator-performance', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const sitePk = Number(req.params.sitePk);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 ||
+          !Number.isSafeInteger(sitePk) || sitePk <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or site ID.' });
+        return;
+      }
+      const sinceRaw = typeof req.query.since === 'string' ? new Date(req.query.since) : null;
+      const untilRaw = typeof req.query.until === 'string' ? new Date(req.query.until) : null;
+      const now = new Date();
+      const until = untilRaw && !Number.isNaN(untilRaw.getTime()) ? untilRaw : now;
+      const since = sinceRaw && !Number.isNaN(sinceRaw.getTime())
+        ? sinceRaw
+        : new Date(until.getTime() - 7 * 24 * 60 * 60 * 1000);
+      if (since >= until || until.getTime() - since.getTime() > 90 * 24 * 60 * 60 * 1000) {
+        res.status(400).json({ error: 'Invalid date range: since must be before until, spanning at most 90 days.' });
+        return;
+      }
+      const summary = await getOperatorPerformanceSummary(req.user!.uid, companyId, sitePk, since, until);
+      res.json({ summary, since: since.toISOString(), until: until.toISOString() });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('access denied') || message.includes('assignment not found') ||
+          message.includes('does not permit')) {
+        res.status(403).json({ error: 'You are not authorised to view operator performance for this site.' });
+        return;
+      }
+      console.error('GET operator performance error:', error);
+      res.status(500).json({ error: 'Unable to load operator performance summary.' });
     }
   });
 

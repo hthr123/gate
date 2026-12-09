@@ -9,6 +9,7 @@ import { SecureCheckpointScannerModal } from './SecureCheckpointScannerModal';
 import { auth } from '../lib/firebase';
 import { usePresenceHeartbeat } from '../hooks/usePresenceHeartbeat';
 import { OperatorPresencePanel } from './OperatorPresencePanel';
+import { OperatorPerformanceView } from './OperatorPerformanceView';
 import { IncidentSeverity, IncidentStatus, type ActivityLogEntry, type PushAlert, type ShiftAssignment, type Checkpoint, type CheckpointScanSubmission, type Incident, type PassDownLogRecord, type SiteConfig } from '../types';
 
 export interface AssignedGuardSite {
@@ -393,6 +394,7 @@ export function AssignedGuardPortal({ actorUid, assignedSite, authedFetch, onSig
       {queuedCount > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{queuedCount} incident report(s) awaiting server confirmation. Keep this device secure and do not clear browser storage.<button type="button" className="ml-2 underline" onClick={() => void flushQueue()}>Retry upload</button></div>}
 
       {assignedSite.role === 'site_supervisor' && <OperatorPresencePanel authedFetch={authedFetch} base={base} />}
+      {assignedSite.role === 'site_supervisor' && <OperatorPerformanceView authedFetch={authedFetch} base={base} />}
 
       {assignedSite.role === 'site_supervisor' && (
         <section className="rounded-xl border p-4">
