@@ -5,6 +5,54 @@ export interface PatrolRouteOption {
   name: string;
 }
 
+const SHIFT_GROUPS: ShiftAssignment['shiftName'][] = ['Morning', 'Swing', 'Night'];
+
+function shiftWindowLabel(group: ShiftAssignment['shiftName']): string {
+  return group === 'Night'
+    ? '22:00–06:00'
+    : group === 'Morning'
+    ? '06:00–14:00'
+    : '14:00–22:00';
+}
+
+export type RosterRow = {
+  call: string;
+  guard: string;
+  post: string;
+  route: string;
+};
+
+/** Groups shifts by Morning/Swing/Night and resolves each guard's route
+ * name, so both the text message and the image share the same rows. */
+function buildRosterRows(
+  shifts: ShiftAssignment[],
+  guards: Guard[],
+  routes: PatrolRouteOption[]
+): Map<ShiftAssignment['shiftName'], RosterRow[]> {
+  const routeNameById = new Map(routes.map((r) => [r.id, r.name]));
+  const guardById = new Map(guards.map((g) => [g.id, g]));
+
+  const rowsByGroup = new Map<ShiftAssignment['shiftName'], RosterRow[]>();
+  for (const group of SHIFT_GROUPS) {
+    const groupRows = shifts
+      .filter((s) => s.shiftName === group)
+      .map((row): RosterRow => {
+        const guard = guardById.get(row.guardId);
+        const routeName = guard?.routeId
+          ? routeNameById.get(guard.routeId) ?? 'Unassigned route'
+          : 'No route assigned';
+        return {
+          call: row.callsign,
+          guard: row.guardName,
+          post: row.post,
+          route: routeName,
+        };
+      });
+    if (groupRows.length > 0) rowsByGroup.set(group, groupRows);
+  }
+  return rowsByGroup;
+}
+
 /** Right-pads (or truncates) a string to a fixed width, for monospace alignment. */
 function padCol(value: string, width: number): string {
   if (value.length >= width) return value.slice(0, width);
@@ -33,35 +81,7 @@ export function buildRosterMessage(
     day: 'numeric',
   })
 ): string {
-  const routeNameById = new Map(routes.map((r) => [r.id, r.name]));
-  const guardById = new Map(guards.map((g) => [g.id, g]));
-
-  const shiftGroups: ShiftAssignment['shiftName'][] = [
-    'Morning',
-    'Swing',
-    'Night',
-  ];
-
-  // Build every row up front so column widths line up across all groups.
-  type Row = { call: string; guard: string; post: string; route: string };
-  const rowsByGroup = new Map<ShiftAssignment['shiftName'], Row[]>();
-  for (const group of shiftGroups) {
-    const groupRows = shifts
-      .filter((s) => s.shiftName === group)
-      .map((row): Row => {
-        const guard = guardById.get(row.guardId);
-        const routeName = guard?.routeId
-          ? routeNameById.get(guard.routeId) ?? 'Unassigned route'
-          : 'No route assigned';
-        return {
-          call: row.callsign,
-          guard: row.guardName,
-          post: row.post,
-          route: routeName,
-        };
-      });
-    if (groupRows.length > 0) rowsByGroup.set(group, groupRows);
-  }
+  const rowsByGroup = buildRosterRows(shifts, guards, routes);
 
   const allRows = Array.from(rowsByGroup.values()).flat();
   const callW = Math.min(
@@ -82,16 +102,11 @@ export function buildRosterMessage(
   lines.push(dateLabel);
   lines.push('');
 
-  for (const group of shiftGroups) {
+  for (const group of SHIFT_GROUPS) {
     const rows = rowsByGroup.get(group);
     if (!rows) continue;
 
-    const window =
-      group === 'Night'
-        ? '22:00–06:00'
-        : group === 'Morning'
-        ? '06:00–14:00'
-        : '14:00–22:00';
+    const window = shiftWindowLabel(group);
 
     lines.push(`*${group} (${window})*`);
     lines.push('```');
@@ -135,4 +150,184 @@ export function buildRosterMessage(
  * picker with the text attached. */
 export function buildWhatsAppShareUrl(message: string): string {
   return `https://web.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+}
+
+/** Truncates text with an ellipsis so it fits within maxWidth px at the
+ * canvas context's current font, rather than cutting at a fixed
+ * character count. */
+function truncateToWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let truncated = text;
+  while (
+    truncated.length > 1 &&
+    ctx.measureText(truncated + '…').width > maxWidth
+  ) {
+    truncated = truncated.slice(0, -1);
+  }
+  return truncated + '…';
+}
+
+/**
+ * Renders the same roster data as a PNG image (a styled table card)
+ * instead of text — for sites/readers where a picture is easier to
+ * read than a monospaced WhatsApp message. WhatsApp links can't
+ * pre-attach a file (no API lets a web page push media into another
+ * site's share dialog), so this is downloaded to disk; the sender
+ * still has to attach it in WhatsApp themselves.
+ */
+export function renderRosterImage(
+  siteName: string,
+  shifts: ShiftAssignment[],
+  guards: Guard[],
+  routes: PatrolRouteOption[],
+  dateLabel: string = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
+): HTMLCanvasElement {
+  const rowsByGroup = buildRosterRows(shifts, guards, routes);
+  const groups = SHIFT_GROUPS.filter((g) => rowsByGroup.has(g));
+
+  const width = 880;
+  const paddingX = 28;
+  const headerHeight = 92;
+  const groupBandHeight = 34;
+  const colHeaderHeight = 26;
+  const rowHeight = 32;
+  const groupGap = 16;
+  const footerHeight = 44;
+
+  const totalRows = groups.reduce(
+    (sum, g) => sum + (rowsByGroup.get(g)?.length ?? 0),
+    0
+  );
+  const height =
+    headerHeight +
+    groups.length * (groupBandHeight + colHeaderHeight + groupGap) +
+    totalRows * rowHeight +
+    footerHeight +
+    16;
+
+  const canvas = document.createElement('canvas');
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.scale(dpr, dpr);
+
+  // Background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+
+  // Header band
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, width, headerHeight);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px Arial, sans-serif';
+  ctx.fillText(`Watchpost Roster — ${siteName}`, paddingX, 44);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '15px Arial, sans-serif';
+  ctx.fillText(dateLabel, paddingX, 70);
+
+  // Column x-positions
+  const colCallX = paddingX;
+  const colGuardX = paddingX + 76;
+  const colPostX = paddingX + 280;
+  const colRouteX = paddingX + 560;
+  const colRouteMaxWidth = width - paddingX - colRouteX;
+  const colGuardMaxWidth = colPostX - colGuardX - 12;
+  const colPostMaxWidth = colRouteX - colPostX - 12;
+
+  let y = headerHeight + 12;
+
+  for (const group of groups) {
+    const rows = rowsByGroup.get(group) ?? [];
+
+    // Group band
+    ctx.fillStyle = '#059669';
+    ctx.fillRect(0, y, width, groupBandHeight);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 15px Arial, sans-serif';
+    ctx.fillText(`${group}  ·  ${shiftWindowLabel(group)}`, paddingX, y + 23);
+    y += groupBandHeight;
+
+    // Column header row
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, y, width, colHeaderHeight);
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 11px Arial, sans-serif';
+    ctx.fillText('CALL', colCallX, y + 17);
+    ctx.fillText('GUARD', colGuardX, y + 17);
+    ctx.fillText('POST', colPostX, y + 17);
+    ctx.fillText('ROUTE', colRouteX, y + 17);
+    y += colHeaderHeight;
+
+    rows.forEach((row, i) => {
+      if (i % 2 === 1) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, y, width, rowHeight);
+      }
+      const textY = y + 21;
+      ctx.font = '13px Arial, sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(row.call, colCallX, textY);
+
+      ctx.font = 'bold 13px Arial, sans-serif';
+      ctx.fillText(
+        truncateToWidth(ctx, row.guard, colGuardMaxWidth),
+        colGuardX,
+        textY
+      );
+
+      ctx.font = '13px Arial, sans-serif';
+      ctx.fillStyle = '#334155';
+      ctx.fillText(
+        truncateToWidth(ctx, row.post, colPostMaxWidth),
+        colPostX,
+        textY
+      );
+
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(
+        truncateToWidth(ctx, row.route, colRouteMaxWidth),
+        colRouteX,
+        textY
+      );
+
+      y += rowHeight;
+    });
+
+    y += groupGap;
+  }
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '12px Arial, sans-serif';
+  ctx.fillText(
+    'Please confirm you have received your post and route for this shift.',
+    paddingX,
+    y + 20
+  );
+
+  return canvas;
+}
+
+/** Triggers a browser download of a canvas as a PNG file. */
+export function downloadCanvasAsPng(
+  canvas: HTMLCanvasElement,
+  filename: string
+): void {
+  const link = document.createElement('a');
+  link.download = filename;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
 }
