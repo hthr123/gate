@@ -123,13 +123,16 @@ export function buildRosterMessage(
 /** Builds a WhatsApp share link that opens with the message pre-filled,
  * ready for the sender to pick a contact/group and tap send.
  *
- * Deliberately uses api.whatsapp.com/send rather than wa.me: wa.me's
+ * Deliberately uses web.whatsapp.com/send rather than wa.me: wa.me's
  * click-to-chat format requires a phone number to pre-fill text — with
  * no number (sharing to an arbitrary contact/group, chosen at send
  * time) it silently drops the text and opens a blank chat list on
- * desktop. api.whatsapp.com/send?text=... is WhatsApp's own
- * "share to any contact" endpoint and reliably opens the contact/group
+ * desktop. web.whatsapp.com/send?text=... is the actual WhatsApp Web
+ * "share to any contact" endpoint (what api.whatsapp.com's "Continue
+ * to WhatsApp Web" button links to) — linking to it directly skips
+ * that generic app-vs-web landing page and, when already signed in to
+ * WhatsApp Web in that browser, opens straight to the contact/group
  * picker with the text attached. */
 export function buildWhatsAppShareUrl(message: string): string {
-  return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+  return `https://web.whatsapp.com/send?text=${encodeURIComponent(message)}`;
 }
