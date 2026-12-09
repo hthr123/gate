@@ -70,7 +70,6 @@ import {
   insertArmoryHandoverRecord,
   type WorkspacePayload,
 } from './src/db/operations.ts';
-import { CheckpointStatus, GuardStatus } from './src/types.ts';
 import type {
   ActivityLogEntry,
   Checkpoint,
@@ -1416,16 +1415,20 @@ async function startServer() {
         ...checkpoint,
         lastScannedSecAgo: 0,
         lastGuardName: guard.name,
-        status: CheckpointStatus.VERIFIED,
+        // Node's native TypeScript type-stripping (used to run this file directly
+        // in production) can't execute real `enum` declarations, so we reference
+        // the string literal values from src/types.ts instead of importing the
+        // runtime enum objects.
+        status: 'VERIFIED' as Checkpoint['status'],
       };
 
       const updatedGuard: Guard =
-        guard.status === GuardStatus.OFF_DUTY
+        guard.status === 'OFF_DUTY'
           ? guard
           : {
               ...guard,
               lastCheckInSecAgo: 0,
-              status: guard.routeId ? GuardStatus.ON_PATROL : GuardStatus.STATIONARY,
+              status: (guard.routeId ? 'ON_PATROL' : 'STATIONARY') as Guard['status'],
               notes: `Tapped ${checkpoint.code} at ${new Date().toLocaleTimeString('en-GB', {
                 hour: '2-digit',
                 minute: '2-digit',
