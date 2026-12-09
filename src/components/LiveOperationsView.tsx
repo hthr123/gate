@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react';
 import {
   ActivityLogEntry,
   Checkpoint,
@@ -25,6 +26,11 @@ interface LiveOperationsViewProps {
   pushAlerts: PushAlert[];
   activity: ActivityLogEntry[];
   siteBriefing?: SiteMapsBriefing;
+  /** True while the fabricated per-second position/checkpoint simulation is
+   * running. There is no real device feed behind this view (guards here tap
+   * physical cards at readers, not phones) - this flag exists purely so the
+   * UI can be honest about when it's showing made-up demo movement. */
+  isSimulating: boolean;
   selectedGuardId: string | null;
   selectedCheckpointId: string | null;
   onSelectGuard: (guardId: string) => void;
@@ -56,6 +62,7 @@ export function LiveOperationsView({
   pushAlerts,
   activity,
   siteBriefing,
+  isSimulating,
   selectedGuardId,
   selectedCheckpointId,
   onSelectGuard,
@@ -109,6 +116,22 @@ export function LiveOperationsView({
 
   return (
     <div className="space-y-6">
+      {isSimulating && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 px-4 py-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 text-xs"
+        >
+          <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+          <p>
+            <span className="font-semibold">Demo simulation running.</span>{' '}
+            Guard positions and checkpoint scans on this screen are
+            auto-generated for demonstration and do not reflect real tap-card
+            activity. Pause it from the sidebar once real checkpoint readers
+            are reporting in.
+          </p>
+        </div>
+      )}
+
       {/* 4-Column Operational KPI Strip */}
       <section
         aria-label="Operational Summary"

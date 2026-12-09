@@ -9,6 +9,15 @@ import {
   X,
 } from 'lucide-react';
 import type { Checkpoint, SiteConfig, SiteId, SiteMapsBriefing } from '../types';
+
+const COMMON_ZONE_PRESETS = [
+  'Main Entrance',
+  'Perimeter Fence',
+  'Loading Bay',
+  'Parking Lot',
+  'Warehouse Rear',
+  'Guardroom',
+];
 import { SiteLocationPickerMap } from './SiteLocationPickerMap';
 
 interface ManageSitesModalProps {
@@ -62,8 +71,10 @@ export function ManageSitesModal({
   const [timezoneLabel, setTimezoneLabel] = useState('UTC');
   const [latitudeText, setLatitudeText] = useState('');
   const [longitudeText, setLongitudeText] = useState('');
-  const [zonesText, setZonesText] = useState('');
   const [routes, setRoutes] = useState<SiteConfig['patrolRoutes']>([]);
+  const [zoneList, setZoneList] = useState<string[]>([]);
+  const [newZoneText, setNewZoneText] = useState('');
+  const [zonePreset, setZonePreset] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -97,7 +108,9 @@ export function ManageSitesModal({
       setTimezoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
       setLatitudeText('');
       setLongitudeText('');
-      setZonesText('Main Entrance, Perimeter Fence, Loading Bay, Parking Lot');
+      setZoneList(['Main Entrance', 'Perimeter Fence', 'Loading Bay', 'Parking Lot']);
+      setNewZoneText('');
+      setZonePreset('');
       return;
     }
     const list = sitesRef.current;
@@ -113,18 +126,28 @@ export function ManageSitesModal({
       setLongitudeText(
         typeof target.longitude === 'number' ? String(target.longitude) : ''
       );
-      setZonesText(target.zoneOptions.join(', '));
+      setZoneList(target.zoneOptions);
+      setNewZoneText('');
+      setZonePreset('');
     }
   }, [isOpen, mode, editingSiteId]);
 
   if (!isOpen) return null;
 
-  const parseZones = (raw: string): string[] => {
-    const list = raw
-      .split(',')
-      .map((z) => z.trim())
-      .filter(Boolean);
-    return list.length > 0 ? list : ['Main Gate', 'Perimeter', 'Lobby'];
+  const addZone = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    setZoneList((prev) =>
+      prev.some((z) => z.toLowerCase() === trimmed.toLowerCase())
+        ? prev
+        : [...prev, trimmed]
+    );
+    setNewZoneText('');
+    setZonePreset('');
+  };
+
+  const removeZone = (zone: string) => {
+    setZoneList((prev) => prev.filter((z) => z !== zone));
   };
 
   const parseOptionalCoord = (raw: string): number | undefined => {
@@ -177,7 +200,8 @@ export function ManageSitesModal({
       timezoneLabel: timezoneLabel.trim() || 'UTC',
       latitude: parseOptionalCoord(latitudeText),
       longitude: parseOptionalCoord(longitudeText),
-      zoneOptions: parseZones(zonesText),
+      zoneOptions:
+        zoneList.length > 0 ? zoneList : ['Main Gate', 'Perimeter', 'Lobby'],
     };
 
     setSaving(true);
@@ -459,21 +483,75 @@ export function ManageSitesModal({
               </div>
             )}
 
-            <div>
-              <label
-                htmlFor="site-zones-input"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-              >
-                Monitored Zones (comma-separated)
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Monitored Zones
               </label>
-              <textarea
-                id="site-zones-input"
-                rows={2}
-                value={zonesText}
-                onChange={(e) => setZonesText(e.target.value)}
-                placeholder="Main Gate, Loading Dock, Warehouse B, Perimeter Fence"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
-              />
+
+              <div className="flex flex-wrap gap-2 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 min-h-14">
+                {zoneList.map((zone) => (
+                  <span
+                    key={zone}
+                    className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full pl-3 pr-1.5 py-1 text-xs text-slate-800 dark:text-slate-100"
+                  >
+                    {zone}
+                    <button
+                      type="button"
+                      onClick={() => removeZone(zone)}
+                      aria-label={`Remove ${zone} zone`}
+                      className="p-0.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+                {zoneList.length === 0 && (
+                  <span className="text-xs text-slate-400 dark:text-slate-500 py-1">
+                    No zones yet — add one below.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={zonePreset}
+                  onChange={(e) => {
+                    setZonePreset(e.target.value);
+                    if (e.target.value) addZone(e.target.value);
+                  }}
+                  className="flex-1 min-w-[160px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="">Quick add a common zone...</option>
+                  {COMMON_ZONE_PRESETS.filter(
+                    (preset) => !zoneList.includes(preset)
+                  ).map((preset) => (
+                    <option key={preset} value={preset}>
+                      {preset}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={newZoneText}
+                  onChange={(e) => setNewZoneText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addZone(newZoneText);
+                    }
+                  }}
+                  placeholder="Or type a custom zone name"
+                  className="flex-[2] min-w-[200px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => addZone(newZoneText)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add zone</span>
+                </button>
+              </div>
             </div>
 
             {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}

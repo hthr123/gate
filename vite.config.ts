@@ -11,7 +11,11 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        // 'prompt', not 'autoUpdate': a new deploy must never silently
+        // reload the page out from under a dispatcher or guard mid-action.
+        // UpdatePrompt.tsx shows a dismissible banner and only reloads when
+        // the person clicks it.
+        registerType: 'prompt',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
