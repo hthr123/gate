@@ -257,6 +257,10 @@ export interface WeeklyRosterEntry {
   guardId: string;
   guardName: string;
   callsign: string;
+  /** The patrol route the guard should follow for this specific day's
+   * assignment — independent of the guard's live/current routeId, so
+   * the same guard can be routed differently on different days. */
+  routeId: string | null;
 }
 
 export type VisitorPurpose =

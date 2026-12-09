@@ -238,6 +238,7 @@ export const weeklyRoster = pgTable(
     guardId: text('guard_id').notNull(),
     guardName: text('guard_name').notNull(),
     callsign: text('callsign').notNull(),
+    routeId: text('route_id'),
   },
   (table) => [
     uniqueIndex('weekly_roster_owner_entry_idx').on(

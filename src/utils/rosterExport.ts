@@ -408,7 +408,11 @@ function buildWeeklyRosterRows(
   routes: PatrolRouteOption[]
 ): Map<DayOfWeek, Map<WeeklyRosterEntry['shiftName'], RosterRow[]>> {
   const routeNameById = new Map(routes.map((r) => [r.id, r.name]));
-  const guardById = new Map(guards.map((g) => [g.id, g]));
+  // guards reserved for callers that may extend this with guard-level
+  // lookups later; route resolution below uses the entry's own
+  // routeId (the route planned for that specific day), not the
+  // guard's live/current route.
+  void guards;
 
   const byDay = new Map<DayOfWeek, Map<WeeklyRosterEntry['shiftName'], RosterRow[]>>();
   for (const day of DAYS_OF_WEEK) {
@@ -420,9 +424,8 @@ function buildWeeklyRosterRows(
       const groupRows = dayEntries
         .filter((e) => e.shiftName === group)
         .map((entry): RosterRow => {
-          const guard = guardById.get(entry.guardId);
-          const routeName = guard?.routeId
-            ? routeNameById.get(guard.routeId) ?? 'Unassigned route'
+          const routeName = entry.routeId
+            ? routeNameById.get(entry.routeId) ?? 'Unassigned route'
             : 'No route assigned';
           return {
             call: entry.callsign,

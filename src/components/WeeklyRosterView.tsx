@@ -42,6 +42,7 @@ type FormState = {
   shiftName: WeeklyRosterEntry['shiftName'];
   post: string;
   guardId: string;
+  routeId: string | null;
 };
 
 export function WeeklyRosterView({
@@ -70,6 +71,7 @@ export function WeeklyRosterView({
       shiftName: 'Night',
       post: '',
       guardId: guards[0]?.id ?? '',
+      routeId: null,
     });
   };
 
@@ -80,6 +82,7 @@ export function WeeklyRosterView({
       shiftName: entry.shiftName,
       post: entry.post,
       guardId: entry.guardId,
+      routeId: entry.routeId,
     });
   };
 
@@ -102,6 +105,7 @@ export function WeeklyRosterView({
       guardId: guard.id,
       guardName: guard.name,
       callsign: guard.callsign,
+      routeId: form.routeId,
     });
     cancelForm();
   };
@@ -218,7 +222,7 @@ export function WeeklyRosterView({
 
         {form && (
           <div className="px-4 py-4 bg-blue-50/50 dark:bg-blue-950/20 border-b border-slate-200 dark:border-slate-700 space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <label className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
                 <span className="block font-medium">Day</span>
                 <select
@@ -285,6 +289,24 @@ export function WeeklyRosterView({
                   className="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                 />
               </label>
+              <label className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                <span className="block font-medium">Route</span>
+                <select
+                  value={form.routeId ?? ''}
+                  onChange={(e) =>
+                    setForm({ ...form, routeId: e.target.value || null })
+                  }
+                  title="Which patrol route the guard should follow for this day's assignment"
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  <option value="">No route</option>
+                  {routes.map((route) => (
+                    <option key={route.id} value={route.id}>
+                      {route.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -325,9 +347,8 @@ export function WeeklyRosterView({
                 </thead>
                 <tbody>
                   {rows.map((entry) => {
-                    const guard = guardById.get(entry.guardId);
-                    const routeName = guard?.routeId
-                      ? routeNameById.get(guard.routeId) ?? 'Unassigned route'
+                    const routeName = entry.routeId
+                      ? routeNameById.get(entry.routeId) ?? 'Unassigned route'
                       : 'No route assigned';
                     return (
                       <tr

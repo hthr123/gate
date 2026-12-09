@@ -846,6 +846,7 @@ function rotateWeek(
         guardId,
         guardName,
         callsign,
+        routeId: null,
       });
     });
   });

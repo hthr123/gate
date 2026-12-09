@@ -81,6 +81,7 @@ export async function loadWeeklyRosterForUser(
       guardId: r.guardId,
       guardName: r.guardName,
       callsign: r.callsign,
+      routeId: r.routeId ?? null,
     }));
   } catch (error) {
     if (isMissingTableError(error)) return [];
@@ -106,6 +107,7 @@ export async function upsertWeeklyRosterEntry(
         guardId: entry.guardId,
         guardName: entry.guardName,
         callsign: entry.callsign,
+        routeId: entry.routeId ?? null,
       })
       .onConflictDoUpdate({
         target: [weeklyRoster.ownerUid, weeklyRoster.entryId],
@@ -117,6 +119,7 @@ export async function upsertWeeklyRosterEntry(
           guardId: entry.guardId,
           guardName: entry.guardName,
           callsign: entry.callsign,
+          routeId: entry.routeId ?? null,
         },
       });
   } catch (error) {
