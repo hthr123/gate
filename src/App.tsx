@@ -9,6 +9,7 @@ import { CheckpointsView } from './components/CheckpointsView';
 import { CloudSyncStatusModal } from './components/CloudSyncStatusModal';
 import { DispatchCheckInModal } from './components/DispatchCheckInModal';
 import { GuardRosterView } from './components/GuardRosterView';
+import { AcceptInviteView } from './components/AcceptInviteView';
 import { GoogleMapsProvider } from './components/GoogleMapsProvider';
 import { IncidentsView } from './components/IncidentsView';
 import { LiveOperationsView } from './components/LiveOperationsView';
@@ -291,6 +292,7 @@ function SupervisorDemo() {
 
 export default function App() {
   if (typeof window !== 'undefined' && /^\/supervisor\/demo\/?$/i.test(window.location.pathname) && isDemoPreviewEnabled(import.meta.env.VITE_DEMO_MODE, window.location.hostname)) return <SupervisorDemo />;
+  if (typeof window !== 'undefined' && /^\/invite\/[A-Za-z0-9_-]{43}\/?$/.test(window.location.pathname)) return <AcceptInviteView />;
   return <WatchpostApp />;
 }
 

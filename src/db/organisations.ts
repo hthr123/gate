@@ -575,7 +575,7 @@ export async function revokeCompanySiteAssignment(
 
 
 
-async function requireCompanyAdmin(tx: any, actorUid: string, companyId: number) {
+export async function requireCompanyAdmin(tx: any, actorUid: string, companyId: number) {
   await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for('update');
   const [membership] = await tx.select({ id: companyMemberships.id, role: companyMemberships.role })
     .from(companyMemberships)

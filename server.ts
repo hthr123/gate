@@ -43,6 +43,8 @@ import { listAssignedSitesForUser, listSitePresence, recordPresenceHeartbeat, re
 import { getCompanyOperatorPerformanceSummary, getOperatorPerformanceSummary, listCompanyPresence } from './src/db/operator-performance.ts';
 import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
+import { acceptInvite, createInvite, getInviteByToken, listInvitesForCompany, revokeInvite } from './src/db/invites.ts';
+import { sendInviteEmail } from './src/lib/email.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
   bootstrapWorkspaceForUser,
@@ -165,6 +167,17 @@ function secretsMatch(presented: string, configured: string): boolean {
 const deviceAuthRateLimit = rateLimit({
   windowMs: 60_000,
   limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down and retry shortly.' },
+});
+
+// Invite lookup/acceptance is unauthenticated by design (the token itself is
+// the credential), so it gets its own narrow rate limit to make guessing or
+// hammering an accept attempt impractical.
+const inviteAcceptRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 10,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please slow down and retry shortly.' },
@@ -312,6 +325,104 @@ async function startServer() {
       if (message.includes('not found')) { res.status(404).json({ error: 'Company membership not found.' }); return; }
       console.error('DELETE company member error:', error);
       res.status(400).json({ error: 'Unable to revoke company membership.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/invites', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) { res.status(400).json({ error: 'Invalid organisation ID.' }); return; }
+      const invites = await listInvitesForCompany(req.user!.uid, companyId);
+      res.json({ invites });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to view company invites.' }); return; }
+      console.error('GET company invites error:', error);
+      res.status(500).json({ error: 'Unable to load company invites.' });
+    }
+  });
+
+  app.post('/api/organisations/:companyId/invites', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+      const role = req.body?.role;
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !email || email.length > 254 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !displayName || displayName.length > 160 ||
+          !['system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer'].includes(role)) {
+        res.status(400).json({ error: 'Provide a valid name, email and company role.' }); return;
+      }
+      const result = await createInvite(req.user!.uid, companyId, email, displayName, role);
+      if (result.instant) {
+        res.status(201).json({ instant: true, membership: result.membership });
+        return;
+      }
+      const acceptUrl = `${process.env.APP_URL || ''}/invite/${result.token}`;
+      try {
+        await sendInviteEmail({
+          to: email,
+          inviterName: result.inviterName,
+          companyName: result.companyName,
+          role,
+          acceptUrl,
+        });
+      } catch (emailError) {
+        console.error('Invite created but email failed to send:', emailError);
+        res.status(201).json({ instant: false, emailSent: false }); return;
+      }
+      res.status(201).json({ instant: false, emailSent: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to invite someone at this role.' }); return; }
+      if (message.includes('already pending')) { res.status(409).json({ error: message }); return; }
+      console.error('POST company invite error:', error);
+      res.status(400).json({ error: 'Unable to send invite.' });
+    }
+  });
+
+  app.delete('/api/organisations/:companyId/invites/:inviteId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId), inviteId = Number(req.params.inviteId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0 || !Number.isSafeInteger(inviteId) || inviteId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation or invite ID.' }); return;
+      }
+      await revokeInvite(req.user!.uid, companyId, inviteId);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) { res.status(403).json({ error: message }); return; }
+      if (message.includes('not found')) { res.status(404).json({ error: message }); return; }
+      console.error('DELETE company invite error:', error);
+      res.status(400).json({ error: 'Unable to revoke invite.' });
+    }
+  });
+
+  // Public: the token itself is the credential, so these two routes take no auth header.
+  app.get('/api/invites/:token', inviteAcceptRateLimit, async (req, res) => {
+    try {
+      const invite = await getInviteByToken(String(req.params.token || ''));
+      if (!invite) { res.status(404).json({ error: 'This invitation is invalid or has already been used.' }); return; }
+      res.json({
+        email: invite.email,
+        displayName: invite.displayName,
+        role: invite.role,
+        companyName: invite.companyName,
+      });
+    } catch (error) {
+      console.error('GET invite lookup error:', error);
+      res.status(400).json({ error: 'Unable to load this invitation.' });
+    }
+  });
+
+  app.post('/api/invites/:token/accept', inviteAcceptRateLimit, async (req, res) => {
+    try {
+      const password = req.body?.password;
+      const result = await acceptInvite(String(req.params.token || ''), password);
+      res.json({ customToken: result.customToken, companyName: result.companyName, role: result.role });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      res.status(400).json({ error: message || 'Unable to accept this invitation.' });
     }
   });
 

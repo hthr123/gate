@@ -124,6 +124,31 @@ export const companyMembershipEvents = pgTable(
   ]
 );
 
+export const companyMemberInvites = pgTable(
+  'company_member_invites',
+  {
+    id: serial('id').primaryKey(),
+    companyId: integer('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    displayName: text('display_name'),
+    role: text('role').notNull(),
+    status: text('status').notNull().default('pending'),
+    tokenHash: text('token_hash').notNull().unique(),
+    invitedByUid: text('invited_by_uid').references(() => users.uid, { onDelete: 'set null' }),
+    invitedAt: timestamp('invited_at').defaultNow().notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedUid: text('accepted_uid').references(() => users.uid, { onDelete: 'set null' }),
+  },
+  (table) => [
+    check('company_member_invites_status_check', sql`${table.status} IN ('pending', 'accepted', 'revoked')`),
+    check('company_member_invites_role_check', sql`${table.role} IN ('system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer')`),
+    uniqueIndex('company_member_invites_company_email_pending_idx')
+      .on(table.companyId, sql`lower(${table.email})`)
+      .where(sql`${table.status} = 'pending'`),
+    index('company_member_invites_company_idx').on(table.companyId),
+  ]
+);
+
 export const clientMemberships = pgTable(
   'client_memberships',
   {
