@@ -169,6 +169,13 @@
       "when": 1796908326131,
       "tag": "0024_dispatcher_role",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796910624812,
+      "tag": "0025_grant_app_role_privileges",
+      "breakpoints": true
     }
   ]
 }
