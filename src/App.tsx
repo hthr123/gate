@@ -1829,6 +1829,38 @@ function WatchpostApp() {
     setSites((prev) => ({ ...prev, [siteId]: updatedSite }));
   };
 
+  const handleAddCheckpoint = async (
+    siteId: SiteId,
+    payload: { code: string; label: string; zone: string; intervalSec: number }
+  ) => {
+    const site = sites[siteId];
+    if (!site) throw new Error('Site no longer exists.');
+    const newCheckpoint: Checkpoint = {
+      id: `cp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      code: payload.code,
+      label: payload.label,
+      zone: payload.zone,
+      siteId,
+      x: 400,
+      y: 250,
+      lastScannedSecAgo: 24 * 3600,
+      lastVerifiedScanAt: null,
+      intervalSec: payload.intervalSec,
+      lastGuardName: 'Not yet scanned',
+      status: CheckpointStatus.DUE_SOON,
+    };
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/sites', {
+        method: 'PUT',
+        body: JSON.stringify({ site, starterCheckpoints: [newCheckpoint] }),
+      });
+      if (!response.ok) {
+        throw new Error('Checkpoint could not be saved (HTTP ' + response.status + ').');
+      }
+    }
+    setCheckpoints((prev) => [...prev, newCheckpoint]);
+  };
+
   const handleCreateSite = (payload: {
     name: string;
     address: string;
@@ -2424,6 +2456,7 @@ function WatchpostApp() {
         onClose={() => setManageSitesModalOpen(false)}
         onUpdateSite={handleUpdateSite}
         onCreateSite={handleCreateSite}
+        onAddCheckpoint={handleAddCheckpoint}
         onVerifyAddressWithMaps={handleVerifyAddressWithMaps}
       />
 
