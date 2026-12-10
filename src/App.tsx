@@ -1079,10 +1079,18 @@ function WatchpostApp() {
       prev.map((item) => (item.id === checkpointId ? updatedCp : item))
     );
 
-    void authedFetch('/api/ops/checkpoints/scan', {
-      method: 'POST',
-      body: JSON.stringify({ checkpoint: updatedCp }),
-    }).catch(console.error);
+    const site = sites[cp.siteId];
+    if (!DEMO_MODE && site) {
+      // The old '/api/ops/checkpoints/scan' endpoint was retired (it now
+      // returns 410) in favour of the secure per-checkpoint scan route, but
+      // this cadence edit isn't a scan — it's a config change — so it reuses
+      // the same starter-checkpoints upsert path the "Add a checkpoint" flow
+      // in ManageSitesModal uses, which does persist intervalSec.
+      void authedFetch('/api/ops/sites', {
+        method: 'PUT',
+        body: JSON.stringify({ site, starterCheckpoints: [updatedCp] }),
+      }).catch(console.error);
+    }
   };
 
   const handleDispatchCheckIn = (target: 'ALL' | string, note: string) => {
