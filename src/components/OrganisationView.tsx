@@ -415,8 +415,17 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
           <button type="button" onClick={() => void loadCompanies()} disabled={busy} className={buttonClass}><RefreshCw className="h-4 w-4" /> Refresh</button>
         </header>
 
-        {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</div>}
-        {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">{notice}</div>}
+        {/* This page has many forms (create company, invite, revoke, add
+            site, etc.) sharing one error/notice banner. Rather than each
+            form scrolling the page back to the top to show it, pin the
+            banner to the top of the scroll area so it stays visible
+            wherever on the page you submitted something. */}
+        {(error || notice) && (
+          <div className="sticky top-0 z-10 -mx-4 px-4 pb-2 pt-0 sm:-mx-6 sm:px-6 bg-slate-50 dark:bg-slate-950">
+            {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 shadow-sm dark:border-red-900 dark:bg-red-950/90 dark:text-red-300">{error}</div>}
+            {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-sm dark:border-emerald-900 dark:bg-emerald-950/90 dark:text-emerald-300">{notice}</div>}
+          </div>
+        )}
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
