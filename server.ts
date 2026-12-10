@@ -31,7 +31,7 @@ import { recordOverduePatrolCheckpoints } from './src/db/patrol-deadlines.ts';
 import { recordRosterNoShows } from './src/db/roster-no-shows.ts';
 import { recordOverdueCriticalAlerts } from './src/db/alert-escalation.ts';
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
