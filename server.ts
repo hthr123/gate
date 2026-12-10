@@ -44,6 +44,7 @@ import { getCompanyOperatorPerformanceSummary, getOperatorPerformanceSummary, li
 import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
 import { acceptInvite, createInvite, getInviteByToken, listInvitesForCompany, revokeInvite } from './src/db/invites.ts';
+import { isCompanyRole } from './src/db/company-membership-policy.ts';
 import { sendInviteEmail } from './src/lib/email.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
 import {
@@ -290,7 +291,7 @@ async function startServer() {
       const role = req.body?.role;
       if (!Number.isSafeInteger(companyId) || companyId <= 0 || !email || email.length > 254 ||
           !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
-          !['system_admin','operations_manager','area_manager','hr_officer','finance_officer'].includes(role)) {
+          !isCompanyRole(role) || role === 'company_owner') {
         res.status(400).json({ error: 'Provide a valid existing user email and company role.' }); return;
       }
       // Authorize before email lookup so account existence cannot be probed by non-admins.
@@ -350,7 +351,7 @@ async function startServer() {
       const role = req.body?.role;
       if (!Number.isSafeInteger(companyId) || companyId <= 0 || !email || email.length > 254 ||
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !displayName || displayName.length > 160 ||
-          !['system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer'].includes(role)) {
+          !isCompanyRole(role) || role === 'company_owner') {
         res.status(400).json({ error: 'Provide a valid name, email and company role.' }); return;
       }
       const result = await createInvite(req.user!.uid, companyId, email, displayName, role);
