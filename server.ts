@@ -360,19 +360,24 @@ async function startServer() {
         return;
       }
       const acceptUrl = `${process.env.APP_URL || ''}/invite/${result.token}`;
+      let emailSent = false;
       try {
-        await sendInviteEmail({
+        // sendInviteEmail() doesn't throw when RESEND_API_KEY isn't configured -
+        // it logs the accept link and returns { sent: false } so the invite can
+        // still be created in local dev without a real email provider. Report
+        // that accurately instead of treating "didn't throw" as "was sent".
+        const emailResult = await sendInviteEmail({
           to: email,
           inviterName: result.inviterName,
           companyName: result.companyName,
           role,
           acceptUrl,
         });
+        emailSent = emailResult.sent;
       } catch (emailError) {
         console.error('Invite created but email failed to send:', emailError);
-        res.status(201).json({ instant: false, emailSent: false }); return;
       }
-      res.status(201).json({ instant: false, emailSent: true });
+      res.status(201).json({ instant: false, emailSent });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to invite someone at this role.' }); return; }
