@@ -1869,6 +1869,53 @@ function WatchpostApp() {
     setCheckpoints((prev) => [...prev, newCheckpoint]);
   };
 
+  const handleAddGuard = async (
+    siteId: SiteId,
+    payload: { name: string; cardUid: string; post: string }
+  ) => {
+    const site = sites[siteId];
+    if (!site) throw new Error('Site no longer exists.');
+    const siteGuardCount = guards.filter((g) => g.siteId === siteId).length;
+    const initials = payload.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('');
+    const newGuard: Guard = {
+      id: `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      callsign: `G-${siteGuardCount + 1}`,
+      name: payload.name,
+      badgeId: `WP-${4700 + guards.length}`,
+      role: 'Site Patrol Officer',
+      siteId,
+      post: payload.post || site.zoneOptions[0] || 'Unassigned',
+      initials: initials || payload.name.slice(0, 2).toUpperCase(),
+      status: GuardStatus.OFF_DUTY,
+      routeId: null,
+      waypointIndex: 0,
+      segmentProgress: 0,
+      position: { x: 400, y: 250 },
+      cardUid: payload.cardUid,
+      batteryPct: 100,
+      radioDbm: -50,
+      lastCheckInSecAgo: 0,
+      checkInIntervalSec: 900,
+      shiftWindow: 'Not yet scheduled',
+      notes: `Registered with card ${payload.cardUid}.`,
+    };
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/guards/sync', {
+        method: 'POST',
+        body: JSON.stringify({ guards: [newGuard] }),
+      });
+      if (!response.ok) {
+        throw new Error('Guard could not be saved (HTTP ' + response.status + ').');
+      }
+    }
+    setGuards((prev) => [...prev, newGuard]);
+  };
+
   const handleCreateSite = (payload: {
     name: string;
     address: string;
@@ -2465,6 +2512,7 @@ function WatchpostApp() {
         onUpdateSite={handleUpdateSite}
         onCreateSite={handleCreateSite}
         onAddCheckpoint={handleAddCheckpoint}
+        onAddGuard={handleAddGuard}
         onVerifyAddressWithMaps={handleVerifyAddressWithMaps}
       />
 

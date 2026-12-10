@@ -50,6 +50,10 @@ interface ManageSitesModalProps {
     siteId: SiteId,
     payload: { code: string; label: string; zone: string; intervalSec: number }
   ) => void | Promise<void>;
+  onAddGuard: (
+    siteId: SiteId,
+    payload: { name: string; cardUid: string; post: string }
+  ) => void | Promise<void>;
   onVerifyAddressWithMaps: (payload: {
     siteName: string;
     address: string;
@@ -67,6 +71,7 @@ export function ManageSitesModal({
   onUpdateSite,
   onCreateSite,
   onAddCheckpoint,
+  onAddGuard,
   onVerifyAddressWithMaps,
 }: ManageSitesModalProps) {
   const [mode, setMode] = useState<'edit' | 'add'>('edit');
@@ -89,6 +94,11 @@ export function ManageSitesModal({
   const [newCpMinutes, setNewCpMinutes] = useState('60');
   const [addingCheckpoint, setAddingCheckpoint] = useState(false);
   const [addCheckpointError, setAddCheckpointError] = useState('');
+  const [newGuardName, setNewGuardName] = useState('');
+  const [newGuardCardUid, setNewGuardCardUid] = useState('');
+  const [newGuardPost, setNewGuardPost] = useState('');
+  const [addingGuard, setAddingGuard] = useState(false);
+  const [addGuardError, setAddGuardError] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<SiteMapsBriefing | null>(null);
@@ -146,6 +156,10 @@ export function ManageSitesModal({
     setNewCpZone('');
     setNewCpMinutes('60');
     setAddCheckpointError('');
+    setNewGuardName('');
+    setNewGuardCardUid('');
+    setNewGuardPost('');
+    setAddGuardError('');
   }, [isOpen, mode, editingSiteId]);
 
   if (!isOpen) return null;
@@ -228,6 +242,31 @@ export function ManageSitesModal({
       );
     } finally {
       setAddingCheckpoint(false);
+    }
+  };
+
+  const handleAddGuardSubmit = async () => {
+    if (!newGuardName.trim() || !newGuardCardUid.trim()) {
+      setAddGuardError('Enter the guard\'s name and tap their card to capture its number.');
+      return;
+    }
+    setAddingGuard(true);
+    setAddGuardError('');
+    try {
+      await onAddGuard(editingSiteId, {
+        name: newGuardName.trim(),
+        cardUid: newGuardCardUid.trim(),
+        post: newGuardPost,
+      });
+      setNewGuardName('');
+      setNewGuardCardUid('');
+      setNewGuardPost('');
+    } catch (err) {
+      setAddGuardError(
+        err instanceof Error ? err.message : 'Unable to register guard.'
+      );
+    } finally {
+      setAddingGuard(false);
     }
   };
 
@@ -427,6 +466,65 @@ export function ManageSitesModal({
                 )}
                 {addCheckpointError && (
                   <p role="alert" className="text-xs text-red-600 dark:text-red-400">{addCheckpointError}</p>
+                )}
+              </section>
+            )}
+
+            {mode === 'edit' && (
+              <section className="space-y-3 rounded-xl border border-slate-300 p-3 dark:border-slate-700">
+                <h3 className="text-sm font-semibold">Register a guard</h3>
+                <p className="text-xs text-slate-500">
+                  Register a guard by name and the number of the tap card they'll carry — no email or sign-in needed.
+                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="flex-1 min-w-[140px]">
+                    <label htmlFor="new-guard-name" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">Name</label>
+                    <input
+                      id="new-guard-name"
+                      type="text"
+                      value={newGuardName}
+                      onChange={(e) => setNewGuardName(e.target.value)}
+                      placeholder="e.g., Thabo Nkosi"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div className="min-w-[150px]">
+                    <label htmlFor="new-guard-card" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">Card number</label>
+                    <input
+                      id="new-guard-card"
+                      type="text"
+                      value={newGuardCardUid}
+                      onChange={(e) => setNewGuardCardUid(e.target.value)}
+                      placeholder="Tap or type card UID"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div className="min-w-[150px]">
+                    <label htmlFor="new-guard-post" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">Post (optional)</label>
+                    <select
+                      id="new-guard-post"
+                      value={newGuardPost}
+                      onChange={(e) => setNewGuardPost(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+                    >
+                      <option value="">Unassigned</option>
+                      {zoneList.map((zone) => (
+                        <option key={zone} value={zone}>{zone}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={addingGuard}
+                    onClick={() => void handleAddGuardSubmit()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{addingGuard ? 'Registering…' : 'Register guard'}</span>
+                  </button>
+                </div>
+                {addGuardError && (
+                  <p role="alert" className="text-xs text-red-600 dark:text-red-400">{addGuardError}</p>
                 )}
               </section>
             )}
