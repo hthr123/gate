@@ -58,7 +58,11 @@ function SiteLocationPickerInner({
   const [showDropdown, setShowDropdown] = useState(false);
   const [locatingAddress, setLocatingAddress] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
-  const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid'>('roadmap');
+  // Satellite ("hybrid" = satellite imagery + road/place labels) by default:
+  // picking a site location is fundamentally a "what's actually there" task,
+  // where aerial imagery (building footprints, fencing, parking, access
+  // roads) is far more useful than a road map.
+  const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid'>('hybrid');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -98,9 +102,16 @@ function SiteLocationPickerInner({
     if (!map || !hasCoords) return;
     map.panTo({ lat: latitude!, lng: longitude! });
     const currentZoom = map.getZoom() ?? 2;
-    if (currentZoom < 14) {
-      map.setZoom(16);
+    if (currentZoom < 18) {
+      // Zoom in close enough for a genuinely useful aerial view of the site
+      // (building footprint, fencing, access roads) rather than a wide shot.
+      map.setZoom(19);
     }
+    // 45-degree oblique aerial imagery (where Google has it for the area)
+    // only renders once the map is tilted - this requests it; Google silently
+    // falls back to the flat top-down view wherever oblique imagery isn't
+    // available for that location.
+    map.setTilt(45);
   }, [map, hasCoords, latitude, longitude]);
 
   const reverseGeocodeCoords = useCallback(
@@ -447,12 +458,16 @@ function SiteLocationPickerInner({
             mapId="DEMO_MAP_ID"
             internalUsageAttributionIds={MAPS_ATTRIBUTION_IDS}
             defaultCenter={defaultCenter}
-            defaultZoom={hasCoords ? 16 : 2}
+            defaultZoom={hasCoords ? 19 : 2}
+            defaultTilt={hasCoords ? 45 : 0}
             gestureHandling="greedy"
             mapTypeId={mapTypeId}
             streetViewControl={false}
             mapTypeControl={false}
             fullscreenControl={false}
+            // Lets the user orbit the 4 compass headings of 45-degree aerial
+            // imagery when Google has it for this area; harmless elsewhere.
+            rotateControl={mapTypeId === 'hybrid'}
             onClick={handleMapClick}
             style={MAP_CONTAINER_STYLE}
           >
