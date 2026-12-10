@@ -1,3 +1,10 @@
+// Must run before any import that reaches src/db/index.ts (which creates the
+// Postgres pool from process.env at module-evaluation time) — otherwise local
+// dev silently builds the pool with blank SQL_* values before .env has loaded,
+// and the pg client falls back to localhost, producing ECONNREFUSED. Railway
+// itself is unaffected (it injects real env vars before Node starts at all),
+// which is why this only breaks local development.
+import 'dotenv/config';
 import {
   assignOwnedSiteToClient,
   createClientForCompany,
@@ -17,7 +24,6 @@ import {
   assertCompanyRoleAssignmentAllowed,
   revokeCompanyMembership,
 } from './src/db/organisations.ts';
-import 'dotenv/config';
 import { createPool } from './src/db/index.ts';
 import { linkRosterGuard, listMyRosterShifts, recordGuardAttendance } from './src/db/shift-attendance.ts';
 import { listActivePatrolVisits } from './src/db/patrol-progress.ts';
