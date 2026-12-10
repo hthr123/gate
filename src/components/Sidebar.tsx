@@ -99,8 +99,8 @@ export function Sidebar({
   const activeSite = sites.find((s) => s.id === activeSiteId) ?? sites[0];
 
   const content = (
-    <div className="flex h-full flex-col justify-between bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 w-[252px]">
-      <div>
+    <div className="flex h-full flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 w-[252px]">
+      <div className="flex-1 min-h-0 overflow-y-auto">
         {/* Brand Header */}
         <div className="flex items-center justify-between h-14 px-5 border-b border-slate-200 dark:border-slate-800">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0">
@@ -194,7 +194,7 @@ export function Sidebar({
       </div>
 
       {/* Sidebar Controls Footer */}
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+      <div className="shrink-0 p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
         {!isAuthenticated && (
           <button
             type="button"
