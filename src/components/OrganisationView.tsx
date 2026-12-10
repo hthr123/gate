@@ -64,8 +64,8 @@ const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg
 function canManageMemberRole(actorRole: string, targetRole: string) {
   if (targetRole === 'company_owner') return false;
   if (actorRole === 'company_owner') return true;
-  if (actorRole === 'system_admin') return ['operations_manager','area_manager','hr_officer','finance_officer'].includes(targetRole);
-  if (actorRole === 'operations_manager') return ['area_manager','hr_officer','finance_officer'].includes(targetRole);
+  if (actorRole === 'system_admin') return ['operations_manager','area_manager','hr_officer','finance_officer','dispatcher'].includes(targetRole);
+  if (actorRole === 'operations_manager') return ['area_manager','hr_officer','finance_officer','dispatcher'].includes(targetRole);
   return false;
 }
 
@@ -480,7 +480,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
               <select className={inputClass+' mt-1'} value={memberRole} onChange={(e)=>setMemberRole(e.target.value)}>
                 {selectedCompany.role === 'company_owner' && <option value="system_admin">System administrator</option>}
                 {['company_owner','system_admin'].includes(selectedCompany.role) && <option value="operations_manager">Operations manager</option>}
-                <option value="area_manager">Area manager</option><option value="hr_officer">HR officer</option><option value="finance_officer">Finance officer</option>
+                <option value="area_manager">Area manager</option><option value="hr_officer">HR officer</option><option value="finance_officer">Finance officer</option><option value="dispatcher">Dispatcher (Control Room only)</option>
               </select>
             </label>
             <div className="flex items-end"><button className={buttonClass} disabled={busy || !memberEmail.trim() || !memberDisplayName.trim()}><Plus className="h-4 w-4"/> Invite</button></div>

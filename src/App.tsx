@@ -20,6 +20,7 @@ import {
 import { ManageSitesModal } from './components/ManageSitesModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OrganisationView } from './components/OrganisationView';
+import { ControlRoomView } from './components/ControlRoomView';
 import { PassDownView } from './components/PassDownView';
 import { PushAlertBanner } from './components/PushAlertBanner';
 import { PushAlertsView } from './components/PushAlertsView';
@@ -2455,6 +2456,10 @@ function WatchpostApp() {
 
           {activeTab === 'organisation' && authUser && (
             <OrganisationView sites={allSitesList} authFetch={authedFetch} />
+          )}
+
+          {activeTab === 'control-room' && authUser && (
+            <ControlRoomView authFetch={authedFetch} />
           )}
 
           {activeTab === 'reports' && (

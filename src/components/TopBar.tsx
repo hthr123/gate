@@ -26,6 +26,7 @@ const TAB_LABELS: Record<NavTab, string> = {
   shifts: 'Shift Schedule',
   reports: 'Daily Patrol Reports (DAR)',
   organisation: 'Organisation Management',
+  'control-room': 'Control Room',
 };
 
 export function TopBar({

@@ -119,7 +119,7 @@ export const companyMembershipEvents = pgTable(
   },
   (table) => [
     check('company_membership_events_action_check', sql`${table.action} IN ('assigned', 'revoked')`),
-    check('company_membership_events_role_check', sql`${table.role} IN ('company_owner', 'system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer')`),
+    check('company_membership_events_role_check', sql`${table.role} IN ('company_owner', 'system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer', 'dispatcher')`),
     index('company_membership_events_company_time_idx').on(table.companyId, table.occurredAt),
   ]
 );
@@ -141,7 +141,7 @@ export const companyMemberInvites = pgTable(
   },
   (table) => [
     check('company_member_invites_status_check', sql`${table.status} IN ('pending', 'accepted', 'revoked')`),
-    check('company_member_invites_role_check', sql`${table.role} IN ('system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer')`),
+    check('company_member_invites_role_check', sql`${table.role} IN ('system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer', 'dispatcher')`),
     uniqueIndex('company_member_invites_company_email_pending_idx')
       .on(table.companyId, sql`lower(${table.email})`)
       .where(sql`${table.status} = 'pending'`),

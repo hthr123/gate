@@ -162,6 +162,13 @@
       "when": 1796901207665,
       "tag": "0023_company_member_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796908326131,
+      "tag": "0024_dispatcher_role",
+      "breakpoints": true
     }
   ]
 }

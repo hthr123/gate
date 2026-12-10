@@ -5,6 +5,10 @@ export const COMPANY_ROLES = [
   'area_manager',
   'hr_officer',
   'finance_officer',
+  /** Monitoring-only role: sees the company-wide Control Room (live
+   * presence/performance across every site) and nothing else - no
+   * Organisation/admin pages, no site or team management. */
+  'dispatcher',
 ] as const;
 
 export type CompanyRole = typeof COMPANY_ROLES[number];
@@ -16,8 +20,8 @@ export function isCompanyRole(value: unknown): value is CompanyRole {
 export function canManageCompanyRole(actorRole: unknown, targetRole: unknown): boolean {
   if (!isCompanyRole(actorRole) || !isCompanyRole(targetRole) || targetRole === 'company_owner') return false;
   if (actorRole === 'company_owner') return true;
-  if (actorRole === 'system_admin') return ['operations_manager', 'area_manager', 'hr_officer', 'finance_officer'].includes(targetRole);
-  if (actorRole === 'operations_manager') return ['area_manager', 'hr_officer', 'finance_officer'].includes(targetRole);
+  if (actorRole === 'system_admin') return ['operations_manager', 'area_manager', 'hr_officer', 'finance_officer', 'dispatcher'].includes(targetRole);
+  if (actorRole === 'operations_manager') return ['area_manager', 'hr_officer', 'finance_officer', 'dispatcher'].includes(targetRole);
   return false;
 }
 

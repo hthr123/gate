@@ -14,6 +14,7 @@ import {
   Moon,
   Pause,
   Play,
+  Radio,
   RotateCcw,
   Shield,
   ShieldAlert,
@@ -94,6 +95,7 @@ export function Sidebar({
     { id: 'shifts', label: 'Shift Schedule', icon: CalendarClock },
     { id: 'reports', label: 'Reports & DAR', icon: FileBarChart2 },
     ...(isAuthenticated ? [{ id: 'organisation' as NavTab, label: 'Organisation', icon: Building2 }] : []),
+    ...(isAuthenticated ? [{ id: 'control-room' as NavTab, label: 'Control Room', icon: Radio }] : []),
   ];
 
   const activeSite = sites.find((s) => s.id === activeSiteId) ?? sites[0];

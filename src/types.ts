@@ -9,6 +9,7 @@ export type NavTab =
   | 'shifts'
   | 'reports'
   | 'organisation'
+  | 'control-room'
   | 'passdown'
   | 'visitors'
   | 'vehicles'

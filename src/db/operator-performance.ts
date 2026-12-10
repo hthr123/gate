@@ -6,6 +6,13 @@ import type { SiteRole } from '../types/organisation.ts';
 
 const COMPANY_ADMIN_ROLES = ['company_owner', 'system_admin', 'operations_manager'] as const;
 
+/** Roles allowed to view the company-wide Control Room (live presence +
+ * performance across every site). Includes the admin roles plus the
+ * monitoring-only 'dispatcher' role - this function is read-only, so
+ * granting dispatcher view access here does not give it any admin rights
+ * elsewhere (those checks live in organisations.ts and still exclude it). */
+const CONTROL_ROOM_VIEWER_ROLES = [...COMPANY_ADMIN_ROLES, 'dispatcher'] as const;
+
 /** Same admin-membership check used throughout organisations.ts - repeated
  * here rather than imported since it is intentionally a private detail of
  * each module, matching the existing pattern in that file. */
@@ -19,7 +26,7 @@ async function requireCompanyAdminRole(actorUid: string, companyId: number): Pro
       eq(companyMemberships.companyId, companyId),
       eq(companyMemberships.userUid, actorUid),
       eq(companyMemberships.status, 'active'),
-      inArray(companyMemberships.role, [...COMPANY_ADMIN_ROLES]),
+      inArray(companyMemberships.role, [...CONTROL_ROOM_VIEWER_ROLES]),
     ))
     .limit(1);
   if (!membership) throw new Error('You do not have permission to view this company\'s control room data.');
