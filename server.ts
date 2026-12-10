@@ -25,6 +25,8 @@ import { recordOverduePatrolCheckpoints } from './src/db/patrol-deadlines.ts';
 import { recordRosterNoShows } from './src/db/roster-no-shows.ts';
 import { recordOverdueCriticalAlerts } from './src/db/alert-escalation.ts';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
+import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
@@ -126,6 +128,41 @@ function getGoogleMapsApiKey(): string {
 function getDeviceIngestKey(): string {
   return (process.env.DEVICE_INGEST_API_KEY || '').trim();
 }
+
+/**
+ * Constant-time secret comparison. A plain `a !== b` on a shared secret
+ * short-circuits at the first mismatched character, which in principle
+ * leaks tiny timing differences an attacker could use (over many attempts)
+ * to guess the secret one character at a time. timingSafeEqual takes the
+ * same time regardless of where strings first differ. Both inputs must be
+ * padded to equal length first - timingSafeEqual throws on a length
+ * mismatch, which would otherwise itself leak the correct secret's length.
+ */
+function secretsMatch(presented: string, configured: string): boolean {
+  const presentedBuf = Buffer.from(presented);
+  const configuredBuf = Buffer.from(configured);
+  if (presentedBuf.length !== configuredBuf.length) {
+    // Still do a same-cost comparison against a dummy buffer of the
+    // presented value's own length, so returning early here doesn't itself
+    // become a timing signal that distinguishes "wrong length" from
+    // "right length, wrong content".
+    timingSafeEqual(presentedBuf, presentedBuf);
+    return false;
+  }
+  return timingSafeEqual(presentedBuf, configuredBuf);
+}
+
+// Device/reader endpoints authenticate with a single shared secret rather
+// than a per-user Google sign-in, so they get their own narrow rate limits:
+// generous enough for real hardware retrying on a flaky connection, tight
+// enough to make brute-forcing the secret impractical.
+const deviceAuthRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down and retry shortly.' },
+});
 
 async function startServer() {
   const app = express();
@@ -850,7 +887,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/reader/taps', async (req, res) => {
+  app.post('/api/reader/taps', deviceAuthRateLimit, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
       const outcome = await recordReaderTap(req.get('X-Reader-Key'), req.body?.cardKey, req.body?.eventId, req.body?.capturedAt);
@@ -1497,7 +1534,7 @@ async function startServer() {
   // secret instead (see getDeviceIngestKey's caveats above). The caller
   // supplies which workspace (`uid`) owns the reader, the checkpoint's
   // printed code, and the UID of the card that was tapped.
-  app.post('/api/devices/checkpoint-scan', async (req, res) => {
+  app.post('/api/devices/checkpoint-scan', deviceAuthRateLimit, async (req, res) => {
     try {
       const configuredKey = getDeviceIngestKey();
       if (!configuredKey) {
@@ -1509,7 +1546,7 @@ async function startServer() {
       }
 
       const presentedKey = String(req.header('x-device-key') || '').trim();
-      if (!presentedKey || presentedKey !== configuredKey) {
+      if (!presentedKey || !secretsMatch(presentedKey, configuredKey)) {
         res.status(401).json({ error: 'Invalid or missing x-device-key.' });
         return;
       }
