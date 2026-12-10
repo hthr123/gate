@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { CompanyControlRoomView } from './CompanyControlRoomView';
 import { Building2, Loader2, Plus, RefreshCw } from 'lucide-react';
 import type { SiteConfig } from '../types';
 
@@ -433,6 +434,10 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
         </div>
 
         
+        {selectedCompany && canAdministerCompany && (
+          <CompanyControlRoomView authFetch={authFetch} companyId={selectedCompanyId} />
+        )}
+
         {selectedCompany && canAdministerCompany && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">Company team</h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Add existing verified Watchpost accounts and manage company roles. This is not an email invitation and does not by itself grant site operational access.</p>

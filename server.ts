@@ -32,7 +32,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { findRecentPilotGuardAccount, getOrCreateUser } from './src/db/users.ts';
 import { listAssignedSitesForUser, listSitePresence, recordPresenceHeartbeat, resolveAssignedSiteContext } from './src/db/site-access.ts';
-import { getOperatorPerformanceSummary } from './src/db/operator-performance.ts';
+import { getCompanyOperatorPerformanceSummary, getOperatorPerformanceSummary, listCompanyPresence } from './src/db/operator-performance.ts';
 import { issueCheckpointReader, issueGuardCard, listCardEligibleGuards, recordReaderTap } from './src/db/card-readers.ts';
 import { rotateCheckpointCredential, verifyCheckpointCredential } from './src/db/checkpoint-credentials.ts';
 import { listRegisteredVehicles, listGatehouseVehicleMatches, getVehiclePhoto, registerVehicle, setRegisteredVehicleStatus, recordVehicleMovement, listVehicleMovements, createTemporaryVehicleAuthorisation, listTemporaryVehicleAuthorisations, revokeTemporaryVehicleAuthorisation } from './src/db/vehicles.ts';
@@ -419,6 +419,57 @@ async function startServer() {
 
   // Site assignment administration. Assignments are metadata only until operational
   // routes are migrated to site-owner-aware authorization; this does not grant workspace access.
+  app.get('/api/organisations/:companyId/presence', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const presence = await listCompanyPresence(req.user!.uid, companyId);
+      res.json({ presence });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to view this company\'s control room data.' });
+        return;
+      }
+      console.error('GET company presence error:', error);
+      res.status(500).json({ error: 'Unable to load company presence.' });
+    }
+  });
+
+  app.get('/api/organisations/:companyId/operator-performance', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+        res.status(400).json({ error: 'Invalid organisation ID.' });
+        return;
+      }
+      const sinceRaw = typeof req.query.since === 'string' ? new Date(req.query.since) : null;
+      const untilRaw = typeof req.query.until === 'string' ? new Date(req.query.until) : null;
+      const now = new Date();
+      const until = untilRaw && !Number.isNaN(untilRaw.getTime()) ? untilRaw : now;
+      const since = sinceRaw && !Number.isNaN(sinceRaw.getTime())
+        ? sinceRaw
+        : new Date(until.getTime() - 7 * 24 * 60 * 60 * 1000);
+      if (since >= until || until.getTime() - since.getTime() > 90 * 24 * 60 * 60 * 1000) {
+        res.status(400).json({ error: 'Invalid date range: since must be before until, spanning at most 90 days.' });
+        return;
+      }
+      const summary = await getCompanyOperatorPerformanceSummary(req.user!.uid, companyId, since, until);
+      res.json({ summary, since: since.toISOString(), until: until.toISOString() });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('permission')) {
+        res.status(403).json({ error: 'You do not have permission to view this company\'s control room data.' });
+        return;
+      }
+      console.error('GET company operator performance error:', error);
+      res.status(500).json({ error: 'Unable to load company operator performance summary.' });
+    }
+  });
+
   app.get('/api/organisations/:companyId/site-assignments', requireAuth, async (req: AuthRequest, res) => {
     try {
       const companyId = Number(req.params.companyId);
