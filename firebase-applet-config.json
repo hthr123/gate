@@ -1,12 +1,12 @@
 {
-  "projectId": "capable-syntax-9drm3",
-  "appId": "1:549453301428:web:905c087d39bb29545b79e1",
-  "apiKey": "AIzaSyB8Ud_nldKmO0wKmKo7hXpj55e8OEjzOxc",
-  "authDomain": "capable-syntax-9drm3.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-remixwatchpost-11dca076-0ac2-4ccb-82a2-e8f7bb08932b",
-  "storageBucket": "capable-syntax-9drm3.firebasestorage.app",
-  "messagingSenderId": "549453301428",
+  "projectId": "watchpost-pilot",
+  "appId": "1:298249357813:web:f7d35107beacff627338bc",
+  "apiKey": "AIzaSyCngFnMFs6q44EdxHqP-gfG79HMeyTRpsM",
+  "authDomain": "watchpost-pilot.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "watchpost-pilot.firebasestorage.app",
+  "messagingSenderId": "298249357813",
   "measurementId": "",
-  "oAuthClientId": "549453301428-bipp3j7qmhn6b6ukfdgb0hb10ftdr3e1.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
