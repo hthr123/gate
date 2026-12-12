@@ -4,10 +4,12 @@ import { AuthGate } from './components/AuthGate';
 import { ArmoryView } from './components/ArmoryView';
 import { CheckpointQrPrintModal } from './components/CheckpointQrPrintModal';
 import { CheckpointScannerModal } from './components/CheckpointScannerModal';
+import { SecureCheckpointScannerModal } from './components/SecureCheckpointScannerModal';
 import { CheckpointsView } from './components/CheckpointsView';
 import { CloudSyncStatusModal } from './components/CloudSyncStatusModal';
 import { DispatchCheckInModal } from './components/DispatchCheckInModal';
 import { GuardRosterView } from './components/GuardRosterView';
+import { AcceptInviteView } from './components/AcceptInviteView';
 import { GoogleMapsProvider } from './components/GoogleMapsProvider';
 import { IncidentsView } from './components/IncidentsView';
 import { LiveOperationsView } from './components/LiveOperationsView';
@@ -17,6 +19,8 @@ import {
 } from './components/LogIncidentModal';
 import { ManageSitesModal } from './components/ManageSitesModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OrganisationView } from './components/OrganisationView';
+import { ControlRoomView } from './components/ControlRoomView';
 import { PassDownView } from './components/PassDownView';
 import { PushAlertBanner } from './components/PushAlertBanner';
 import { PushAlertsView } from './components/PushAlertsView';
@@ -25,6 +29,11 @@ import { ShiftsView } from './components/ShiftsView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { VisitorsView } from './components/VisitorsView';
+import { VehiclesView } from './components/VehiclesView';
+import { GatehouseView } from './components/GatehouseView';
+import { AssignedGatehousePortal, type AssignedGatehouseSite } from './components/AssignedGatehousePortal';
+import { AssignedGuardPortal, type AssignedGuardSite } from './components/AssignedGuardPortal';
+import { SupervisorIncidentPhotos } from './components/SupervisorIncidentPhotos';
 import {
   INITIAL_ACTIVITY,
   INITIAL_ARMORY_HANDOVERS,
@@ -75,6 +84,7 @@ import {
 } from './types';
 import { notifyMapsQuotaExceeded } from './lib/googleMaps';
 import { formatClockNow } from './utils/formatters';
+import { isDemoPreviewEnabled } from './lib/demo-mode';
 
 interface PersistedState {
   sites: Record<SiteId, SiteConfig>;
@@ -94,6 +104,11 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'watchpost_console_v1';
+const SUPERVISOR_ONLY = typeof window !== 'undefined' && (/^\/supervisor(?:\/|$)/i.test(window.location.pathname));
+const DEMO_MODE = !SUPERVISOR_ONLY && isDemoPreviewEnabled(
+  import.meta.env.VITE_DEMO_MODE,
+  typeof window === 'undefined' ? undefined : window.location.hostname
+);
 
 function getDefaultState(): PersistedState {
   return {
@@ -144,11 +159,153 @@ function loadInitialState(): PersistedState {
   return getDefaultState();
 }
 
+function SupervisorDemoDischarge({ officers, locations }: { officers: { id: string; name: string; callsign: string; departed: boolean }[]; locations: string[] }) {
+  const weapons = INITIAL_ARMORY_WEAPONS.filter(w=>w.siteId==='northgate' && w.status==='ISSUED');
+  type Discharge = {id:string;weaponId:string;officerId:string;officer:string;rounds:number;reason:string;location:string;at:string;before:number;after:number};
+  const [records,setRecords] = useState<Discharge[]>([]);
+  const [weaponId,setWeaponId] = useState('');
+  const [officer,setOfficer] = useState('');
+  const [rounds,setRounds] = useState('');
+  const [reason,setReason] = useState('');
+  const [location,setLocation] = useState('');
+  const selected=weapons.find(w=>w.id===weaponId);
+  const remaining=(id:string)=>Math.max(0,(weapons.find(w=>w.id===id)?.ammunitionRounds??0)-records.filter(r=>r.weaponId===id).reduce((sum,r)=>sum+r.rounds,0));
+  const count=Number(rounds);
+  const selectedOfficer=officers.find(g=>g.id===officer);
+  const valid=!!selected && !!selectedOfficer && !!reason.trim() && locations.includes(location) && Number.isSafeInteger(count) && count>0 && count<=remaining(weaponId);
+  return <section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Firearm discharge register</h2><p className="text-xs text-amber-300">Sample record only. For a real incident, prioritise safety and notify the control room and appropriate authorities. This demo sends no notifications.</p>
+    <label className="block text-sm">Issued firearm inventory reference<select className="block w-full rounded bg-slate-900 p-2" value={weaponId} onChange={e=>{setWeaponId(e.target.value);setRounds('')}}><option value="">Select issued firearm</option>{weapons.map(w=><option value={w.id} key={w.id}>{w.id} — {remaining(w.id)} sample rounds on record</option>)}</select></label>
+    <label className="block text-sm">Officer involved<select className="block w-full rounded bg-slate-900 p-2" value={officer} onChange={e=>setOfficer(e.target.value)}><option value="">Select officer from this shift</option>{officers.map(g=><option key={g.id} value={g.id}>{g.name} · {g.callsign}{g.departed?" (left shift)":""}</option>)}</select></label>
+    <label className="block text-sm">Rounds discharged<input className="block w-full rounded bg-slate-900 p-2" type="number" inputMode="numeric" min={1} max={selected?remaining(selected.id):undefined} step={1} value={rounds} onChange={e=>setRounds(e.target.value)}/></label>
+    {selected && <p className="text-sm">Recorded balance: {remaining(selected.id)} · Expected balance after discharge: {Number.isSafeInteger(count)&&count>0&&count<=remaining(selected.id)?remaining(selected.id)-count:'—'}</p>}
+    <label className="block text-sm">Incident location<select className="block w-full rounded bg-slate-900 p-2" value={location} onChange={e=>setLocation(e.target.value)}><option value="">Select site location</option>{locations.map(item=><option key={item}>{item}</option>)}</select></label>
+    <label className="block text-sm">Reason and circumstances<textarea className="block w-full rounded bg-slate-900 p-2" maxLength={4000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain why the discharge occurred"/></label>
+    <button type="button" disabled={!valid} className="w-full rounded bg-red-800 p-3 disabled:opacity-40" onClick={()=>{if(!valid || !selectedOfficer)return;const before=remaining(weaponId);setRecords(prev=>[{id:crypto.randomUUID(),weaponId,officerId:selectedOfficer.id,officer:selectedOfficer.name,rounds:count,reason:reason.trim(),location:location.trim(),at:new Date().toISOString(),before,after:before-count},...prev]);setRounds('');setReason('');setOfficer('');setLocation('');setWeaponId('')}}>Record discharge for review</button>
+    {records.map(r=><article className="rounded-lg border border-slate-600 p-3 text-sm" key={r.id}><strong>{r.weaponId} · {r.rounds} rounds discharged</strong><p>{r.officer} · {r.location} · {new Date(r.at).toLocaleString()}</p><p>{r.reason}</p><p>Recorded balance {r.before} → expected {r.after}</p><p className="text-amber-300">Pending management review and physical ammunition reconciliation</p></article>)}
+  </section>;
+}
+
+function SupervisorDemo() {
+  const tabs = [{id:'overview',label:'Overview'},{id:'guards',label:'My guards'},{id:'patrols',label:'Patrols'},{id:'exceptions',label:'Shift changes'},{id:'incidents',label:'Incidents'},{id:'armory',label:'Armory'}] as const;
+  const [tab,setTab] = useState<(typeof tabs)[number]['id']>('overview');
+  const changeTab = (next: typeof tab) => {setTab(next);window.scrollTo({top:0,behavior:'instant'});};
+  type Attendance = 'Unconfirmed' | 'Present' | 'Late' | 'Absent';
+  type DemoTap = { id: string; guardId: string; checkpointId: string; at: string; accepted: boolean; reason: string };
+  const [attendance, setAttendance] = useState<Record<string, Attendance>>({});
+  const [arrivals, setArrivals] = useState<Record<string, string>>({});
+  const [taps, setTaps] = useState<DemoTap[]>([]);
+  const [guard, setGuard] = useState('');
+  const [checkpoint, setCheckpoint] = useState('');
+  const [report, setReport] = useState('');
+  const [reportGuard,setReportGuard] = useState('');
+  const [reportLocation,setReportLocation] = useState('');
+  const [reports, setReports] = useState<{ text: string; guardId?: string; guardName?: string; location: string; photos: IncidentPhoto[] }[]>([]);
+  const [demoPhotos, setDemoPhotos] = useState<IncidentPhoto[]>([]);
+  const [demoPhotoBusy, setDemoPhotoBusy] = useState(false);
+  type ShiftException = { id: string; shiftId: string; guardId: string; guardName: string; kind: 'No show' | 'Early departure'; reason: string; at: string; post: string; previousAttendance: Attendance; arrivedAt?: string };
+  type Cover = { id: string; exceptionId: string; guardId: string; guardName: string; at: string };
+  const [exceptions, setExceptions] = useState<ShiftException[]>([]);
+  const [covers, setCovers] = useState<Cover[]>([]);
+  const [exceptionShift, setExceptionShift] = useState('');
+  const [exceptionKind, setExceptionKind] = useState<ShiftException['kind']>('No show');
+  const [exceptionReason, setExceptionReason] = useState('');
+  const [vacancy, setVacancy] = useState('');
+  const [reliefId, setReliefId] = useState('');
+  const originalShifts = INITIAL_SHIFTS.filter(s => s.siteId === 'northgate' && s.status === 'ACTIVE');
+  const reliefPool = [{id:'demo-relief-1',name:'Sample Relief Guard 01',callsign:'R-01'}, {id:'demo-relief-2',name:'Sample Relief Guard 02',callsign:'R-02'}];
+  const roster = INITIAL_GUARDS.filter(g => g.siteId === 'northgate' && originalShifts.some(s=>s.guardId===g.id));
+  const allShifts: ShiftAssignment[] = [...originalShifts];
+  for (const cover of covers) {
+    const event = exceptions.find(e=>e.id===cover.exceptionId);
+    const previous = allShifts.find(s=>s.id===event?.shiftId);
+    const relief = reliefPool.find(g=>g.id===cover.guardId);
+    if (event && previous && relief) allShifts.push({...previous, id:cover.id, guardId:relief.id, guardName:relief.name, callsign:relief.callsign});
+  }
+  const shifts = allShifts.filter(s=>!exceptions.some(e=>e.shiftId===s.id));
+  const guards = [...roster,...reliefPool].filter(g=>shifts.some(s=>s.guardId===g.id));
+  // Keep guards who departed early available for retrospective incident reports; exclude no-shows.
+  const shiftOfficers = allShifts.filter(s=>arrivals[s.guardId] && !exceptions.some(e=>e.shiftId===s.id && e.kind==='No show')).map(s=>({id:s.guardId,name:s.guardName,callsign:s.callsign,departed:exceptions.some(e=>e.shiftId===s.id)}));
+  const vacant = exceptions.filter(e=>!covers.some(cover=>cover.exceptionId===e.id));
+  const availableRelief = reliefPool.filter(g=>!allShifts.some(s=>s.guardId===g.id));
+  const recordException = () => {
+    const selected = shifts.find(s=>s.id===exceptionShift);
+    if (!selected || !exceptionReason.trim()) return;
+    if (exceptionKind==='No show' ? attended(selected.guardId) || taps.some(t=>t.guardId===selected.guardId && t.accepted) : !attended(selected.guardId)) return;
+    const event: ShiftException = {id:crypto.randomUUID(),shiftId:selected.id,guardId:selected.guardId,guardName:selected.guardName,kind:exceptionKind,reason:exceptionReason.trim(),at:new Date().toISOString(),post:selected.post,previousAttendance:attendance[selected.guardId]??'Unconfirmed',arrivedAt:arrivals[selected.guardId]};
+    setExceptions(prev=>[...prev,event]);
+    // Do not overwrite a confirmed arrival when an officer leaves early.
+    if(exceptionKind==='No show') setAttendance(prev=>({...prev,[selected.guardId]:'Absent'}));
+    setVacancy(event.id); setExceptionShift('');setExceptionReason('');
+  };
+  const assignCover = () => {
+    const event=vacant.find(e=>e.id===vacancy);
+    const relief=availableRelief.find(g=>g.id===reliefId);
+    if(!event || !relief) return;
+    setCovers(prev=>[...prev,{id:crypto.randomUUID(),exceptionId:event.id,guardId:relief.id,guardName:relief.name,at:new Date().toISOString()}]);
+    setAttendance(prev=>({...prev,[relief.id]:'Present'}));
+    setArrivals(prev=>({...prev,[relief.id]:new Date().toISOString()}));
+    setVacancy('');setReliefId('');
+  };
+  const checkpoints = INITIAL_CHECKPOINTS.filter(c => c.siteId === 'northgate');
+  const locations = Array.from(new Set([...SITES.northgate.zoneOptions,...checkpoints.map(c=>c.label),'Other / location not listed']));
+  // Explicit illustrative assignments, not live configuration or inferred map proximity.
+  const demoRoutes: Record<string, string[]> = { 'ng-outer': ['cp-1','cp-3','cp-5','cp-6'], 'ng-inner': ['cp-2','cp-4'] };
+  const routeFor = (guardId: string): string | null => {
+    const original = roster.find(g=>g.id===guardId);
+    if(original) return original.routeId;
+    const cover = covers.find(c=>c.guardId===guardId);
+    const event = exceptions.find(e=>e.id===cover?.exceptionId);
+    return event ? routeFor(event.guardId) : null;
+  };
+  const requiredFor = (guardId: string) => demoRoutes[routeFor(guardId) ?? ''] ?? [];
+  const attended = (guardId: string) => attendance[guardId] === 'Present' || attendance[guardId] === 'Late';
+  const completed = (guardId: string, checkpointId: string) => taps.some(t=>t.accepted && t.guardId===guardId && t.checkpointId===checkpointId);
+  const totalRequired = guards.reduce((n,g)=>n+requiredFor(g.id).length,0);
+  const totalComplete = guards.reduce((n,g)=>n+requiredFor(g.id).filter(id=>completed(g.id,id)).length,0);
+  const simulateTap = () => {
+    if (!guards.some(g=>g.id===guard) || !checkpoints.some(c=>c.id===checkpoint)) return;
+    const reason = !attended(guard) ? 'Attendance not confirmed' : !requiredFor(guard).includes(checkpoint) ? 'Checkpoint not assigned to this guard' : 'Verified sample tap';
+    setTaps(prev=>[{id:crypto.randomUUID(),guardId:guard,checkpointId:checkpoint,at:new Date().toLocaleTimeString(),accepted:reason==='Verified sample tap',reason},...prev]);
+  };
+  return <main className="min-h-screen bg-slate-950 text-slate-100 p-4"><div className="mx-auto max-w-xl space-y-5">
+    <header><p className="text-amber-300 text-sm font-bold">DEMO ONLY · Sample data · No live access</p><h1 className="text-2xl font-bold">Watchpost Supervisor</h1><p>{SITES.northgate?.name} · Sample night shift · 22:00–06:00</p></header>
+    <nav aria-label="Supervisor sections" className="sticky top-0 z-20 grid grid-cols-3 gap-1 rounded-xl border border-slate-700 bg-slate-950 p-2 shadow-lg">{tabs.map(t=><button key={t.id} type="button" aria-current={tab===t.id?'page':undefined} onClick={()=>changeTab(t.id)} className={'rounded-lg px-2 py-3 text-xs font-semibold sm:text-sm '+(tab===t.id?'bg-blue-600 text-white':'text-slate-300 hover:bg-slate-800')}>{t.label}</button>)}</nav>
+    <div hidden={tab!=='overview'}><section className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-800 p-4">Original roster<strong className="block text-2xl">{originalShifts.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Attendance confirmed<strong className="block text-2xl">{guards.filter(g=>attended(g.id)).length}/{guards.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Uncovered posts<strong className="block text-2xl">{vacant.length}</strong></div><div className="rounded-xl bg-slate-800 p-4">Individual patrol visits<strong className="block text-2xl">{totalComplete}/{totalRequired}</strong></div></section><section className="mt-4 space-y-2 rounded-xl bg-slate-800 p-4"><h2 className="font-bold">Quick actions</h2>{tabs.filter(t=>t.id!=='overview').map(t=><button type="button" key={t.id} onClick={()=>changeTab(t.id)} className="block w-full rounded-lg border border-slate-600 p-3 text-left">{t.label} <span className="float-right" aria-hidden="true">›</span></button>)}</section></div>
+    <div hidden={tab!=='guards'}><section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">My shift — roll call &amp; patrols</h2><p className="text-xs text-slate-300">Confirm attendance before recording sample taps. Requirements below are illustrative; each guard has a separate record.</p>{shifts.map(s=>{const required=requiredFor(s.guardId);const count=required.filter(id=>completed(s.guardId,id)).length;return <article key={s.id} className="rounded-lg border border-slate-600 p-3 space-y-2"><h3 className="font-semibold">{s.guardName} · {s.callsign}</h3><p className="text-sm text-slate-300">{s.post} · {s.window}</p><label className="block text-sm">Attendance<select className="block w-full rounded bg-slate-900 p-2" value={attendance[s.guardId]??'Unconfirmed'} disabled={attended(s.guardId)} onChange={e=>{const status=e.target.value as Attendance;setAttendance(prev=>({...prev,[s.guardId]:status}));if(status==='Present'||status==='Late')setArrivals(prev=>({...prev,[s.guardId]:prev[s.guardId]??new Date().toISOString()}));}}>{(['Unconfirmed','Present','Late'] as const).map(status=><option key={status}>{status}</option>)}</select></label>{arrivals[s.guardId] && <p className="text-xs text-slate-300">Attendance recorded: {new Date(arrivals[s.guardId]).toLocaleString()}</p>}{required.length?<><p className="text-sm font-semibold">Assigned checkpoints — {count}/{required.length} completed</p><ul className="space-y-1">{required.map(id=><li key={id} className="flex justify-between gap-3 text-xs"><span>{checkpoints.find(c=>c.id===id)?.label??id}</span><span className={completed(s.guardId,id)?'text-green-300':'text-amber-300'}>{completed(s.guardId,id)?'Verified':'Pending'}</span></li>)}</ul></>:<p className="text-xs text-slate-300">Fixed post — no patrol visits required in this sample.</p>}</article>})}</section></div>
+    <div hidden={tab!=='exceptions'}><section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Shift exceptions &amp; relief guards</h2><p className="text-xs text-slate-300">Sample only. Preserve the original assignment and record any replacement separately.</p>
+      <label className="block text-sm">Affected guard<select className="block w-full rounded bg-slate-900 p-2" value={exceptionShift} onChange={e=>setExceptionShift(e.target.value)}><option value="">Select active assignment</option>{shifts.map(s=><option value={s.id} key={s.id}>{s.guardName} · {s.post}</option>)}</select></label>
+      <label className="block text-sm">Exception<select className="block w-full rounded bg-slate-900 p-2" value={exceptionKind} onChange={e=>setExceptionKind(e.target.value as ShiftException['kind'])}><option>No show</option><option>Early departure</option></select></label>
+      <label className="block text-sm">Reason (required; enter unknown if no-show reason is not known)<textarea className="block w-full rounded bg-slate-900 p-2" maxLength={1000} value={exceptionReason} onChange={e=>setExceptionReason(e.target.value)} placeholder="Illness, emergency, no contact or other reason"/></label>
+      {exceptionShift && (()=>{const s=shifts.find(s=>s.id===exceptionShift);return s && (exceptionKind==='No show'?attended(s.guardId)||taps.some(t=>t.guardId===s.guardId&&t.accepted):!attended(s.guardId))?<p className="text-xs text-amber-300">No-show requires unconfirmed attendance and no verified taps; early departure requires confirmed attendance.</p>:null})()}
+      <button type="button" className="w-full rounded bg-amber-600 p-3 disabled:opacity-40" disabled={!exceptionReason.trim() || !shifts.some(s=>s.id===exceptionShift && (exceptionKind==='No show'?!attended(s.guardId)&&!taps.some(t=>t.guardId===s.guardId&&t.accepted):attended(s.guardId)))} onClick={recordException}>Record shift exception</button>
+      <h3 className="font-semibold text-sm">Cover an uncovered post</h3>
+      <select aria-label="Uncovered post" className="w-full rounded bg-slate-900 p-2" value={vacancy} onChange={e=>setVacancy(e.target.value)}><option value="">Choose uncovered post</option>{vacant.map(e=><option key={e.id} value={e.id}>{e.post} · {e.guardName}</option>)}</select>
+      <select aria-label="Available relief guard" className="w-full rounded bg-slate-900 p-2" value={reliefId} onChange={e=>setReliefId(e.target.value)}><option value="">Choose registered sample relief guard</option>{availableRelief.map(g=><option value={g.id} key={g.id}>{g.name} · {g.callsign}</option>)}</select>
+      <button type="button" className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" disabled={!vacant.some(e=>e.id===vacancy)||!availableRelief.some(g=>g.id===reliefId)} onClick={assignCover}>Confirm relief guard arrived</button>
+      {exceptions.map(e=>{const cover=covers.find(c=>c.exceptionId===e.id);return <article key={e.id} className="rounded-lg border border-slate-600 p-3 text-sm"><strong>{e.guardName} — {e.kind}</strong><p>{e.post} · {new Date(e.at).toLocaleString()}</p><p>{e.reason}</p><p className="text-xs">Prior attendance: {e.previousAttendance}{e.arrivedAt ? ' · Recorded arrival: '+new Date(e.arrivedAt).toLocaleString() : ''}</p><p className={cover?'text-green-300':'text-amber-300'}>{cover?'Covered by '+cover.guardName+' at '+new Date(cover.at).toLocaleTimeString():'Uncovered — notify management'}</p></article>})}
+    </section></div>
+    <div hidden={tab!=='armory'}><SupervisorDemoDischarge officers={shiftOfficers} locations={locations}/></div>
+    <div hidden={tab!=='patrols'}><section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Simulate guard NFC tap</h2><label className="block">Guard card<select className="block w-full bg-slate-900 p-3 rounded" value={guard} onChange={e=>setGuard(e.target.value)}><option value="">Select sample guard</option>{guards.map(g=><option key={g.id} value={g.id}>{g.name} · {g.callsign}</option>)}</select></label><label className="block">Checkpoint<select className="block w-full bg-slate-900 p-3 rounded" value={checkpoint} onChange={e=>setCheckpoint(e.target.value)}><option value="">Select checkpoint</option>{checkpoints.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><button disabled={!guard || !checkpoint} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={simulateTap}>Simulate card tap</button><h3 className="text-sm font-semibold">Tap history</h3>{taps.slice(0,20).map(t=><p key={t.id} className={'rounded border border-slate-700 p-2 text-xs '+(t.accepted?'text-green-300':'text-amber-300')}>{t.at} · {allShifts.find(s=>s.guardId===t.guardId)?.guardName} · {checkpoints.find(c=>c.id===t.checkpointId)?.label} · {t.reason}</p>)}</section></div>
+    <div hidden={tab!=='incidents'}><section className="rounded-xl bg-slate-800 p-4 space-y-3"><h2 className="font-bold">Report sample incident</h2><label className="block text-sm">Guard involved (optional)<select className="block w-full rounded bg-slate-900 p-2" value={reportGuard} onChange={e=>setReportGuard(e.target.value)}><option value="">No guard involved / not known</option>{shiftOfficers.map(g=><option key={g.id} value={g.id}>{g.name} · {g.callsign}{g.departed?" (left shift)":""}</option>)}</select></label><label className="block text-sm">Incident location<select className="block w-full rounded bg-slate-900 p-2" value={reportLocation} onChange={e=>setReportLocation(e.target.value)}><option value="">Select site location</option>{locations.map(item=><option key={item}>{item}</option>)}</select></label><textarea className="w-full bg-slate-900 rounded p-3" value={report} onChange={e=>setReport(e.target.value)} placeholder="Describe the incident"/><SupervisorIncidentPhotos photos={demoPhotos} onChange={setDemoPhotos} busy={demoPhotoBusy} onBusy={setDemoPhotoBusy}/><button disabled={demoPhotoBusy || !report.trim() || !locations.includes(reportLocation) || (!!reportGuard && !shiftOfficers.some(g=>g.id===reportGuard))} className="w-full rounded bg-blue-600 p-3 disabled:opacity-40" onClick={()=>{setReports(prev=>[{text:report.trim(),location:reportLocation,guardId:reportGuard||undefined,guardName:shiftOfficers.find(g=>g.id===reportGuard)?.name,photos:demoPhotos},...prev]);setReport('');setReportGuard('');setReportLocation('');setDemoPhotos([])}}>Record demo incident</button>{reports.map((item,i)=><div key={i} className="rounded border border-slate-700 p-3"><p className="font-semibold">{item.location}</p><p>{item.text}</p>{item.guardName && <p className="text-xs text-slate-300">Guard involved: {item.guardName}</p>}<div className="grid grid-cols-2 gap-2">{item.photos.map(photo=><img key={photo.id} src={photo.dataUrl} alt={photo.name} className="w-full rounded"/>)}</div></div>)}</section></div>
+    <p className="text-sm text-slate-400">Simulation only. Records reset on reload. No real NFC, authentication, deadline monitoring or server writes.</p><a className="underline" href="/supervisor">Real supervisor sign-in</a>
+  </div></main>;
+}
+
 export default function App() {
+  if (typeof window !== 'undefined' && /^\/supervisor\/demo\/?$/i.test(window.location.pathname) && isDemoPreviewEnabled(import.meta.env.VITE_DEMO_MODE, window.location.hostname)) return <SupervisorDemo />;
+  if (typeof window !== 'undefined' && /^\/invite\/[A-Za-z0-9_-]{43}\/?$/.test(window.location.pathname)) return <AcceptInviteView />;
+  return <WatchpostApp />;
+}
+
+function WatchpostApp() {
   const initial = useMemo(() => loadInitialState(), []);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [accessVerified, setAccessVerified] = useState(false);
+  const [assignedGatehouseSite, setAssignedGatehouseSite] = useState<AssignedGatehouseSite | null>(null);
+  const [assignedGuardSite, setAssignedGuardSite] = useState<AssignedGuardSite | null>(null);
+  const [assignedSiteOptions, setAssignedSiteOptions] = useState<AssignedGatehouseSite[]>([]);
   const idTokenRef = useRef<string | null>(null);
 
   const [sites, setSites] = useState<Record<SiteId, SiteConfig>>(initial.sites);
@@ -228,6 +385,22 @@ export default function App() {
   // Helper to perform authenticated API calls using in-memory Firebase ID token
   const authedFetch = useCallback(
     async (input: string, init: RequestInit = {}) => {
+      if (DEMO_MODE) {
+        const path = input;
+        let payload: Record<string, unknown> = { ok: true };
+        if (path.endsWith('/api/organisations')) payload = { companies: [] };
+        else if (/\/api\/organisations\/\d+\/clients$/.test(path)) payload = { clients: [] };
+        else if (/\/api\/organisations\/\d+\/currencies$/.test(path)) payload = { currencies: [] };
+        else if (/\/api\/organisations\/\d+\/sites$/.test(path)) payload = { sites: [] };
+        else if (/\/site-assignments$/.test(path)) payload = { assignments: [] };
+        else if (/\/site-assignment-events$/.test(path)) payload = { events: [] };
+        else if (/\/membership-events$/.test(path)) payload = { events: [] };
+        else if (/\/members$/.test(path)) payload = { members: [] };
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       const currentUser = auth.currentUser;
       if (!currentUser) {
         throw new Error('Authentication required');
@@ -269,6 +442,13 @@ export default function App() {
 
   // Firebase Auth listener + Firestore subscriptions + Cloud SQL workspace hydration
   useEffect(() => {
+    if (DEMO_MODE) {
+      setAuthUser(null);
+      setAuthReady(true);
+      setIsSimulating(true);
+      return;
+    }
+
     let unsubPrefs: (() => void) | undefined;
     let unsubBriefings: (() => void) | undefined;
     let cancelled = false;
@@ -279,18 +459,65 @@ export default function App() {
       unsubPrefs = undefined;
       unsubBriefings = undefined;
 
+      setAuthReady(false);
+      setAccessVerified(false);
+      setAssignedGatehouseSite(null);
+      setAssignedGuardSite(null);
+      setAssignedSiteOptions([]);
+
       if (!user) {
         idTokenRef.current = null;
+        setAssignedGatehouseSite(null);
+        setAssignedGuardSite(null);
+        setAssignedSiteOptions([]);
         setAuthUser(null);
         setAuthReady(true);
         return;
       }
 
       setAuthUser(user);
-      setAuthReady(true);
+      setIsSimulating(false);
+
+      // Never carry demo data or another signed-in user's in-memory state into
+      // an authenticated workspace. PostgreSQL hydration repopulates supported
+      // operational records below; unsupported modules remain empty until their
+      // own persistence endpoints are implemented.
+      setSites({});
+      setActiveSiteId('');
+      setGuards([]);
+      setCheckpoints([]);
+      setIncidents([]);
+      setActivity([]);
+      setShifts([]);
+      setSensors([]);
+      setPushAlerts([]);
+      setVisitors([]);
+      setPassDownLogs([]);
+      setArmoryWeapons([]);
+      setArmoryHandovers([]);
+      setSiteBriefings({});
 
       try {
         idTokenRef.current = await user.getIdToken();
+
+        const assignedResponse = await authedFetch('/api/ops/assigned-sites');
+        if (!assignedResponse.ok) throw new Error('Unable to verify site access');
+        const assignedData = await assignedResponse.json() as { sites?: AssignedGatehouseSite[] };
+        if (!Array.isArray(assignedData.sites)) throw new Error('Invalid site access response');
+        if (cancelled || auth.currentUser?.uid !== user.uid) return;
+        const options = SUPERVISOR_ONLY ? assignedData.sites.filter(site => site.role === 'site_supervisor') : assignedData.sites;
+        setAssignedSiteOptions(options);
+        if (options.length > 0) {
+          if (options.length === 1) {
+            const only = options[0];
+            if (only.role === 'gatehouse_operator') setAssignedGatehouseSite(only);
+            else setAssignedGuardSite(only as AssignedGuardSite);
+          }
+          setAccessVerified(true);
+          return;
+        }
+
+        if (SUPERVISOR_ONLY) { setAccessVerified(true); return; }
 
         await ensureUserDocuments(user, {
           activeSiteId: initial.activeSiteId,
@@ -321,14 +548,29 @@ export default function App() {
           };
         };
 
-        if (cancelled) return;
+        if (!res.ok) throw new Error('Unable to verify workspace access');
+        if (cancelled || auth.currentUser?.uid !== user.uid) return;
+        setAccessVerified(true);
 
         if (data.empty) {
-          const seed = getDefaultState();
-          await authedFetch('/api/ops/bootstrap', {
-            method: 'POST',
-            body: JSON.stringify({ workspace: seed, reset: false }),
-          });
+          // A newly authenticated account must start with an empty real workspace.
+          // Demo seed data remains a local prototype experience and is never uploaded
+          // automatically into a user's operational database.
+          setSites({});
+          setActiveSiteId('');
+          setGuards([]);
+          setCheckpoints([]);
+          setIncidents([]);
+          setActivity([]);
+          setShifts([]);
+          setSensors([]);
+          setPushAlerts([]);
+          setVisitors([]);
+          setPassDownLogs([]);
+          setArmoryWeapons([]);
+          setArmoryHandovers([]);
+          setSiteBriefings({});
+          setIsSimulating(false);
         } else if (data.workspace) {
           const ws = data.workspace;
           if (ws.sites && Object.keys(ws.sites).length > 0) {
@@ -343,12 +585,20 @@ export default function App() {
           if (ws.pushAlerts) setPushAlerts(ws.pushAlerts);
           if (ws.shifts?.length) setShifts(ws.shifts);
           if (ws.activity?.length) setActivity(ws.activity);
+          if (ws.visitors) setVisitors(ws.visitors);
+          if (ws.passDownLogs) setPassDownLogs(ws.passDownLogs);
+          if (ws.armoryWeapons) setArmoryWeapons(ws.armoryWeapons);
+          if (ws.armoryHandovers) setArmoryHandovers(ws.armoryHandovers);
           if (ws.briefings) {
             setSiteBriefings((prev) => ({ ...ws.briefings, ...prev }));
           }
         }
       } catch (error) {
         console.error('Failed to synchronize Watchpost workspace:', error);
+      } finally {
+        // Release the auth gate after hydration succeeds or fails. Without this,
+        // a signed-in user can remain on the loading screen indefinitely.
+        if (!cancelled) setAuthReady(true);
       }
     });
 
@@ -362,6 +612,10 @@ export default function App() {
 
   // Persist operational state locally as fast client cache
   useEffect(() => {
+    // Keep the local demo cache separate from authenticated operational data.
+    // Authenticated records are persisted through the API, not this shared key.
+    if (authUser) return;
+
     try {
       const payload: PersistedState = {
         sites,
@@ -398,6 +652,7 @@ export default function App() {
     armoryWeapons,
     armoryHandovers,
     isDark,
+    authUser,
   ]);
 
   const handleSelectSite = useCallback(
@@ -520,7 +775,7 @@ export default function App() {
 
   // Live Patrol Simulation Tick (1s interval)
   useEffect(() => {
-    if (!isSimulating || !authUser) return;
+    if (!isSimulating || (!authUser && !DEMO_MODE)) return;
 
     const timer = window.setInterval(() => {
       const scannedEvents: {
@@ -669,13 +924,30 @@ export default function App() {
     );
   }
 
-  if (!authUser) {
+  if (!authUser && !DEMO_MODE) {
     return <AuthGate />;
+  }
+
+  if (authUser && !accessVerified) {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-xl font-bold">Unable to verify workspace access</h1><p>Your dashboard is locked until your access can be verified.</p><button type="button" onClick={() => window.location.reload()}>Retry</button><button type="button" onClick={() => void signOut(auth)}>Sign out</button></main>;
+  }
+
+  if (SUPERVISOR_ONLY && authUser && assignedSiteOptions.length === 0) {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-xl font-bold">Supervisor access required</h1><p>Sign in with an account assigned as a site supervisor.</p><button type="button" onClick={() => void signOut(auth)}>Sign out</button></main>;
   }
 
   // Derived slices for active site
   const allSitesList = Object.values(sites);
-  const activeSite = sites[activeSiteId] ?? allSitesList[0];
+  const activeSite: SiteConfig = sites[activeSiteId] ?? allSitesList[0] ?? {
+    id: '',
+    name: 'No site selected',
+    address: 'Create a monitored site to begin operations.',
+    timezoneLabel: 'UTC',
+    buildings: [],
+    gates: [],
+    patrolRoutes: [],
+    zoneOptions: [],
+  };
   const siteGuards = guards.filter((g) => g.siteId === activeSiteId);
   const siteCheckpoints = checkpoints.filter((c) => c.siteId === activeSiteId);
   const siteIncidents = incidents.filter((i) => i.siteId === activeSiteId);
@@ -810,10 +1082,18 @@ export default function App() {
       prev.map((item) => (item.id === checkpointId ? updatedCp : item))
     );
 
-    void authedFetch('/api/ops/checkpoints/scan', {
-      method: 'POST',
-      body: JSON.stringify({ checkpoint: updatedCp }),
-    }).catch(console.error);
+    const site = sites[cp.siteId];
+    if (!DEMO_MODE && site) {
+      // The old '/api/ops/checkpoints/scan' endpoint was retired (it now
+      // returns 410) in favour of the secure per-checkpoint scan route, but
+      // this cadence edit isn't a scan — it's a config change — so it reuses
+      // the same starter-checkpoints upsert path the "Add a checkpoint" flow
+      // in ManageSitesModal uses, which does persist intervalSec.
+      void authedFetch('/api/ops/sites', {
+        method: 'PUT',
+        body: JSON.stringify({ site, starterCheckpoints: [updatedCp] }),
+      }).catch(console.error);
+    }
   };
 
   const handleDispatchCheckIn = (target: 'ALL' | string, note: string) => {
@@ -937,15 +1217,32 @@ export default function App() {
       message: `Manual verification scan logged for ${cp.code} (${cp.label})`,
     });
 
-    void authedFetch('/api/ops/checkpoints/scan', {
-      method: 'POST',
-      body: JSON.stringify({ checkpoint: updatedCp, activityEntry }),
-    }).catch(console.error);
+    if (DEMO_MODE) {
+      void authedFetch('/api/ops/checkpoints/scan', {
+        method: 'POST',
+        body: JSON.stringify({ checkpoint: updatedCp, activityEntry }),
+      }).catch(console.error);
+    }
   };
 
-  const handleScanComplete = (submission: CheckpointScanSubmission) => {
+  const handleScanComplete = async (submission: CheckpointScanSubmission) => {
     const cp = checkpoints.find((c) => c.id === submission.checkpointId);
     if (!cp) return;
+
+    if (!DEMO_MODE) {
+      if (!submission.credential || !submission.method) {
+        throw new Error('A valid NFC or QR checkpoint credential is required.');
+      }
+      const response = await authedFetch(
+        `/api/ops/checkpoints/${encodeURIComponent(cp.siteId)}/${encodeURIComponent(cp.id)}/scan`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ credential: submission.credential, method: submission.method }),
+        },
+      );
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Checkpoint scan was rejected.');
+    }
 
     const timeStr = formatClockNow();
     const guard = guards.find((g) => g.id === submission.guardId);
@@ -1010,6 +1307,11 @@ export default function App() {
     };
 
     setVisitors((prev) => [newVisitor, ...prev]);
+    if (authUser) {
+      void authedFetch('/api/ops/visitors', {
+        method: 'POST', body: JSON.stringify({ visitor: newVisitor }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1024,13 +1326,15 @@ export default function App() {
     const target = visitors.find((v) => v.id === visitorId);
     if (!target) return;
 
-    setVisitors((prev) =>
-      prev.map((v) =>
-        v.id === visitorId
-          ? { ...v, status: 'CHECKED_OUT', checkedOutAt: formatClockNow() }
-          : v
-      )
-    );
+    const checkedOutVisitor: VisitorRecord = {
+      ...target, status: 'CHECKED_OUT', checkedOutAt: formatClockNow(),
+    };
+    setVisitors((prev) => prev.map((v) => v.id === visitorId ? checkedOutVisitor : v));
+    if (authUser) {
+      void authedFetch('/api/ops/visitors', {
+        method: 'POST', body: JSON.stringify({ visitor: checkedOutVisitor }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1045,17 +1349,17 @@ export default function App() {
     const target = visitors.find((v) => v.id === visitorId);
     if (!target) return;
 
-    setVisitors((prev) =>
-      prev.map((v) =>
-        v.id === visitorId
-          ? {
-              ...v,
-              status: 'DENIED_ENTRY',
-              notes: `${v.notes ? v.notes + ' | ' : ''}Access Denied: ${reason ?? 'Security refusal'}`,
-            }
-          : v
-      )
-    );
+    const deniedVisitor: VisitorRecord = {
+      ...target,
+      status: 'DENIED_ENTRY',
+      notes: `${target.notes ? target.notes + ' | ' : ''}Access Denied: ${reason ?? 'Security refusal'}`,
+    };
+    setVisitors((prev) => prev.map((v) => v.id === visitorId ? deniedVisitor : v));
+    if (authUser) {
+      void authedFetch('/api/ops/visitors', {
+        method: 'POST', body: JSON.stringify({ visitor: deniedVisitor }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1076,6 +1380,11 @@ export default function App() {
     };
 
     setPassDownLogs((prev) => [newLog, ...prev]);
+    if (authUser) {
+      void authedFetch('/api/ops/pass-downs', {
+        method: 'POST', body: JSON.stringify({ record: newLog }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1083,6 +1392,28 @@ export default function App() {
       callsign: 'SHIFT',
       type: 'PASSDOWN',
       message: `Shift Handoff recorded: ${recordData.outgoingGuardName} -> ${recordData.incomingGuardName}. Keys: ${recordData.keysAccountedFor ? 'OK' : 'ISSUES'}, Radios: ${recordData.radiosAccountedFor ? 'OK' : 'ISSUES'}.`,
+    });
+  };
+
+  const handleAddArmoryWeapon = (recordData: Omit<ArmoryWeaponRecord, 'id'>) => {
+    const newWeapon: ArmoryWeaponRecord = {
+      ...recordData,
+      id: `weapon-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      status: 'IN_ARMORY',
+      ballisticsVerified: false,
+    };
+    setArmoryWeapons((prev) => [...prev, newWeapon]);
+    if (authUser) {
+      void authedFetch('/api/ops/armory/weapons', {
+        method: 'POST', body: JSON.stringify({ weapon: newWeapon }),
+      }).catch(console.error);
+    }
+    appendActivity({
+      siteId: recordData.siteId,
+      guardName: 'Armory Supervisor',
+      callsign: 'ARMORER',
+      type: 'ARMORY',
+      message: `ARMORY REGISTER: ${newWeapon.weaponType} (SN: ${newWeapon.serialNumber}) added to inventory. Ballistics verification pending.`,
     });
   };
 
@@ -1098,21 +1429,17 @@ export default function App() {
 
     const guardName = targetGuard ? targetGuard.name : 'Officer';
 
-    setArmoryWeapons((prev) =>
-      prev.map((w) =>
-        w.id === weaponId
-          ? {
-              ...w,
-              status: 'ISSUED',
-              assignedGuardId: guardId,
-              assignedGuardName: guardName,
-              ammunitionRounds: rounds,
-              issuedAt: formatClockNow(),
-              notes: notes || w.notes,
-            }
-          : w
-      )
-    );
+    const issuedWeapon: ArmoryWeaponRecord = {
+      ...targetWeapon, status: 'ISSUED', assignedGuardId: guardId,
+      assignedGuardName: guardName, ammunitionRounds: rounds,
+      issuedAt: formatClockNow(), notes: notes || targetWeapon.notes,
+    };
+    setArmoryWeapons((prev) => prev.map((w) => w.id === weaponId ? issuedWeapon : w));
+    if (authUser) {
+      void authedFetch('/api/ops/armory/weapons', {
+        method: 'POST', body: JSON.stringify({ weapon: issuedWeapon }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1131,21 +1458,17 @@ export default function App() {
     const targetWeapon = armoryWeapons.find((w) => w.id === weaponId);
     if (!targetWeapon) return;
 
-    setArmoryWeapons((prev) =>
-      prev.map((w) =>
-        w.id === weaponId
-          ? {
-              ...w,
-              status: 'IN_ARMORY',
-              assignedGuardId: undefined,
-              assignedGuardName: undefined,
-              issuedAt: undefined,
-              condition,
-              notes: notes ? `Returned: ${notes}` : w.notes,
-            }
-          : w
-      )
-    );
+    const returnedWeapon: ArmoryWeaponRecord = {
+      ...targetWeapon, status: 'IN_ARMORY', assignedGuardId: undefined,
+      assignedGuardName: undefined, issuedAt: undefined, condition,
+      notes: notes ? `Returned: ${notes}` : targetWeapon.notes,
+    };
+    setArmoryWeapons((prev) => prev.map((w) => w.id === weaponId ? returnedWeapon : w));
+    if (authUser) {
+      void authedFetch('/api/ops/armory/weapons', {
+        method: 'POST', body: JSON.stringify({ weapon: returnedWeapon }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1166,6 +1489,11 @@ export default function App() {
     };
 
     setArmoryHandovers((prev) => [newLog, ...prev]);
+    if (authUser) {
+      void authedFetch('/api/ops/armory/handovers', {
+        method: 'POST', body: JSON.stringify({ handover: newLog }),
+      }).catch(console.error);
+    }
 
     appendActivity({
       siteId: activeSiteId,
@@ -1191,6 +1519,8 @@ export default function App() {
       pushAlerts,
       visitors,
       passDownLogs,
+      armoryWeapons,
+      armoryHandovers,
       isDark,
     };
 
@@ -1219,12 +1549,27 @@ export default function App() {
     if (backupState.pushAlerts) setPushAlerts(backupState.pushAlerts);
     if (backupState.visitors) setVisitors(backupState.visitors);
     if (backupState.passDownLogs) setPassDownLogs(backupState.passDownLogs);
+    if (backupState.armoryWeapons) setArmoryWeapons(backupState.armoryWeapons);
+    if (backupState.armoryHandovers) setArmoryHandovers(backupState.armoryHandovers);
     if (typeof backupState.isDark === 'boolean') setIsDark(backupState.isDark);
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(backupState));
-    } catch {
-      // ignore
+    if (authUser) {
+      // An authenticated restore is a deliberate server-side workspace replacement.
+      // Never write authenticated records into the shared demo localStorage cache.
+      void authedFetch('/api/ops/bootstrap', {
+        method: 'POST',
+        body: JSON.stringify({ workspace: backupState, reset: true }),
+      }).catch(console.error);
+      void saveUserWorkspacePrefs(authUser.uid, {
+        activeSiteId: backupState.activeSiteId,
+        isDark: backupState.isDark,
+      }).catch(console.error);
+    } else {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(backupState));
+      } catch {
+        // Ignore storage quota or availability errors.
+      }
     }
   };
 
@@ -1449,6 +1794,17 @@ export default function App() {
     }).catch(console.error);
   };
 
+  const handleSaveShiftSchedule = async (shift: ShiftAssignment) => {
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/shifts', {
+        method: 'PATCH',
+        body: JSON.stringify({ shift }),
+      });
+      if (!response.ok) throw new Error('Unable to save the roster dates.');
+    }
+    setShifts(current => current.map(item => item.id === shift.id ? shift : item));
+  };
+
   const handleRequestBrowserPush = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     try {
@@ -1459,7 +1815,7 @@ export default function App() {
     }
   };
 
-  const handleUpdateSite = (
+  const handleUpdateSite = async (
     siteId: SiteId,
     updates: {
       name: string;
@@ -1468,17 +1824,99 @@ export default function App() {
       latitude?: number;
       longitude?: number;
       zoneOptions: string[];
+      patrolRoutes?: SiteConfig['patrolRoutes'];
     }
   ) => {
     const existing = sites[siteId];
-    if (!existing) return;
+    if (!existing) throw new Error('Site no longer exists.');
     const updatedSite: SiteConfig = { ...existing, ...updates };
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/sites', {
+        method: 'PUT',
+        body: JSON.stringify({ site: updatedSite }),
+      });
+      if (!response.ok) throw new Error('Site changes could not be saved (HTTP ' + response.status + ').');
+    }
     setSites((prev) => ({ ...prev, [siteId]: updatedSite }));
+  };
 
-    void authedFetch('/api/ops/sites', {
-      method: 'PUT',
-      body: JSON.stringify({ site: updatedSite }),
-    }).catch(console.error);
+  const handleAddCheckpoint = async (
+    siteId: SiteId,
+    payload: { code: string; label: string; zone: string; intervalSec: number }
+  ) => {
+    const site = sites[siteId];
+    if (!site) throw new Error('Site no longer exists.');
+    const newCheckpoint: Checkpoint = {
+      id: `cp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      code: payload.code,
+      label: payload.label,
+      zone: payload.zone,
+      siteId,
+      x: 400,
+      y: 250,
+      lastScannedSecAgo: 24 * 3600,
+      lastVerifiedScanAt: null,
+      intervalSec: payload.intervalSec,
+      lastGuardName: 'Not yet scanned',
+      status: CheckpointStatus.DUE_SOON,
+    };
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/sites', {
+        method: 'PUT',
+        body: JSON.stringify({ site, starterCheckpoints: [newCheckpoint] }),
+      });
+      if (!response.ok) {
+        throw new Error('Checkpoint could not be saved (HTTP ' + response.status + ').');
+      }
+    }
+    setCheckpoints((prev) => [...prev, newCheckpoint]);
+  };
+
+  const handleAddGuard = async (
+    siteId: SiteId,
+    payload: { name: string; cardUid: string; post: string }
+  ) => {
+    const site = sites[siteId];
+    if (!site) throw new Error('Site no longer exists.');
+    const siteGuardCount = guards.filter((g) => g.siteId === siteId).length;
+    const initials = payload.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('');
+    const newGuard: Guard = {
+      id: `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      callsign: `G-${siteGuardCount + 1}`,
+      name: payload.name,
+      badgeId: `WP-${4700 + guards.length}`,
+      role: 'Site Patrol Officer',
+      siteId,
+      post: payload.post || site.zoneOptions[0] || 'Unassigned',
+      initials: initials || payload.name.slice(0, 2).toUpperCase(),
+      status: GuardStatus.OFF_DUTY,
+      routeId: null,
+      waypointIndex: 0,
+      segmentProgress: 0,
+      position: { x: 400, y: 250 },
+      cardUid: payload.cardUid,
+      batteryPct: 100,
+      radioDbm: -50,
+      lastCheckInSecAgo: 0,
+      checkInIntervalSec: 900,
+      shiftWindow: 'Not yet scheduled',
+      notes: `Registered with card ${payload.cardUid}.`,
+    };
+    if (!DEMO_MODE) {
+      const response = await authedFetch('/api/ops/guards/sync', {
+        method: 'POST',
+        body: JSON.stringify({ guards: [newGuard] }),
+      });
+      if (!response.ok) {
+        throw new Error('Guard could not be saved (HTTP ' + response.status + ').');
+      }
+    }
+    setGuards((prev) => [...prev, newGuard]);
   };
 
   const handleCreateSite = (payload: {
@@ -1631,29 +2069,37 @@ export default function App() {
       status: 'ACTIVE',
     };
 
+    // Demo sites may include illustrative starter records. Authenticated sites
+    // must begin empty so no fabricated guard, checkpoint, sensor or shift is
+    // presented as real company activity.
+    const starterGuards = authUser ? [] : [starterGuard];
+    const initialCheckpoints = authUser ? [] : starterCheckpoints;
+    const starterSensors = authUser ? [] : [starterSensor];
+    const starterShifts = authUser ? [] : [starterShift];
+
     setSites((prev) => ({ ...prev, [newId]: newSite }));
-    setGuards((prev) => [...prev, starterGuard]);
-    setCheckpoints((prev) => [...prev, ...starterCheckpoints]);
-    setSensors((prev) => [...prev, starterSensor]);
-    setShifts((prev) => [...prev, starterShift]);
+    if (starterGuards.length) setGuards((prev) => [...prev, ...starterGuards]);
+    if (initialCheckpoints.length) setCheckpoints((prev) => [...prev, ...initialCheckpoints]);
+    if (starterSensors.length) setSensors((prev) => [...prev, ...starterSensors]);
+    if (starterShifts.length) setShifts((prev) => [...prev, ...starterShifts]);
     setActiveSiteId(newId);
-    setSelectedGuardId(guardId);
+    setSelectedGuardId(authUser ? null : guardId);
     setSelectedCheckpointId(null);
 
     void authedFetch('/api/ops/sites', {
       method: 'PUT',
       body: JSON.stringify({
         site: newSite,
-        starterGuards: [starterGuard],
-        starterCheckpoints,
-        starterSensors: [starterSensor],
-        starterShifts: [starterShift],
+        starterGuards,
+        starterCheckpoints: initialCheckpoints,
+        starterSensors,
+        starterShifts,
       }),
     }).catch(console.error);
 
-    void saveUserWorkspacePrefs(authUser.uid, { activeSiteId: newId }).catch(
-      console.error
-    );
+    if (authUser) {
+      void saveUserWorkspacePrefs(authUser.uid, { activeSiteId: newId }).catch(console.error);
+    }
   };
 
   const handleFetchSiteBriefing = async (coords?: {
@@ -1673,7 +2119,7 @@ export default function App() {
     });
     const briefing = (await res.json()) as SiteMapsBriefing;
     setSiteBriefings((prev) => ({ ...prev, [activeSite.id]: briefing }));
-    await saveSiteBriefingToFirestore(authUser.uid, briefing);
+    if (authUser) await saveSiteBriefingToFirestore(authUser.uid, briefing);
   };
 
   const handleVerifyAddressWithMaps = async (payload: {
@@ -1696,6 +2142,8 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
+    // Demo fixtures must never be uploaded into an authenticated company workspace.
+    if (authUser) return;
     localStorage.removeItem(STORAGE_KEY);
     const defaults = getDefaultState();
     setSites(defaults.sites);
@@ -1714,29 +2162,22 @@ export default function App() {
     setSelectedGuardId('g-1');
     setSelectedCheckpointId(null);
 
-    void authedFetch('/api/ops/bootstrap', {
-      method: 'POST',
-      body: JSON.stringify({ workspace: defaults, reset: true }),
-    }).catch(console.error);
-    void saveUserWorkspacePrefs(authUser.uid, {
-      activeSiteId: defaults.activeSiteId,
-    }).catch(console.error);
   };
 
   const handleToggleTheme = () => {
     const nextDark = !isDark;
     setIsDark(nextDark);
-    void saveUserWorkspacePrefs(authUser.uid, { isDark: nextDark }).catch(
-      console.error
-    );
+    if (authUser) {
+      void saveUserWorkspacePrefs(authUser.uid, { isDark: nextDark }).catch(console.error);
+    }
   };
 
   const handleToggleAutoSensorSim = () => {
     const nextAuto = !autoSensorSim;
     setAutoSensorSim(nextAuto);
-    void saveUserWorkspacePrefs(authUser.uid, { autoSensorSim: nextAuto }).catch(
-      console.error
-    );
+    if (authUser) {
+      void saveUserWorkspacePrefs(authUser.uid, { autoSensorSim: nextAuto }).catch(console.error);
+    }
   };
 
   const handleToggleSensorArmed = (sensorId: string) => {
@@ -1770,12 +2211,40 @@ export default function App() {
     void signOut(auth);
   };
 
+  const chooseAssignedSite = (site: AssignedGatehouseSite) => {
+    setAssignedGatehouseSite(null); setAssignedGuardSite(null);
+    if (site.role === 'gatehouse_operator') setAssignedGatehouseSite(site);
+    else setAssignedGuardSite(site as AssignedGuardSite);
+  };
+  const switchAssignedSite = () => { setAssignedGatehouseSite(null); setAssignedGuardSite(null); };
+
+  if (authUser && assignedSiteOptions.length > 1 && !assignedGatehouseSite && !assignedGuardSite) {
+    return <main className="min-h-screen bg-slate-50 p-5 dark:bg-slate-950"><section className="mx-auto max-w-xl rounded-2xl border bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Watchpost · Assigned access</p><h1 className="mt-2 text-2xl font-bold">Choose your site</h1><p className="mt-2 text-sm text-slate-500">Select the site you are working at. Your access remains limited to the selected assignment.</p><div className="mt-5 space-y-3">{assignedSiteOptions.map((site) => <button key={site.sitePk} type="button" onClick={() => chooseAssignedSite(site)} className="flex w-full items-center justify-between rounded-xl border p-4 text-left hover:border-blue-500 hover:bg-blue-50 dark:border-slate-700 dark:hover:bg-slate-800"><span><strong className="block">{site.name}</strong><span className="text-sm text-slate-500">{site.address}</span></span><span className="ml-3 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-slate-800">{site.role.replaceAll('_', ' ')}</span></button>)}</div><button type="button" onClick={handleSignOut} className="mt-5 text-sm text-slate-500 underline">Sign out</button></section></main>;
+  }
+
+  if (!SUPERVISOR_ONLY && assignedGatehouseSite && authUser) {
+    return <AssignedGatehousePortal key={JSON.stringify([authUser?.uid, assignedGatehouseSite.companyId, assignedGatehouseSite.sitePk])} assignedSite={assignedGatehouseSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
+  }
+  if (assignedGuardSite && authUser && (!SUPERVISOR_ONLY || assignedGuardSite.role === 'site_supervisor')) {
+    return <AssignedGuardPortal key={JSON.stringify([authUser?.uid, assignedGuardSite.companyId, assignedGuardSite.sitePk])} actorUid={authUser?.uid ?? ''} assignedSite={assignedGuardSite} authedFetch={authedFetch} onSignOut={handleSignOut} onSwitchSite={assignedSiteOptions.length > 1 ? switchAssignedSite : undefined} />;
+  }
+
+  // Never render the management console from a supervisor entry point.
+  if (SUPERVISOR_ONLY) {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-xl font-bold">Supervisor workspace unavailable</h1><p>Only verified supervisor assignments can open this portal.</p><button type="button" onClick={() => window.location.reload()}>Retry</button><button type="button" onClick={() => void signOut(auth)}>Sign out</button></main>;
+  }
+
   return (
     <GoogleMapsProvider
       isAuthenticated={Boolean(authUser)}
       authedFetch={authedFetch}
     >
       <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        {DEMO_MODE && (
+          <div className="bg-amber-100 border-b border-amber-300 px-4 py-2 text-center text-xs font-semibold text-amber-950 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200">
+            DEMO PREVIEW — sample data only; changes stay in this browser and are not saved to a company database.
+          </div>
+        )}
         {mapsQuotaExceeded && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
             <span>
@@ -1807,12 +2276,14 @@ export default function App() {
             isSimulating={isSimulating}
             onToggleSimulation={() => setIsSimulating((s) => !s)}
             onResetDemo={handleResetDemo}
+            allowDemoReset={!authUser}
+            isAuthenticated={!!authUser}
             isDark={isDark}
             onToggleTheme={handleToggleTheme}
             mobileOpen={mobileMenuOpen}
             onCloseMobile={() => setMobileMenuOpen(false)}
-            operatorName={authUser.displayName}
-            operatorEmail={authUser.email}
+            operatorName={authUser?.displayName}
+            operatorEmail={authUser?.email}
             onSignOut={handleSignOut}
             onSiteVisitorCount={onSiteVisitorCount}
             onOpenCloudSync={() => setCloudSyncModalOpen(true)}
@@ -1868,6 +2339,7 @@ export default function App() {
                   onManualScanCheckpoint={handleManualScanCheckpoint}
                   onTriggerSampleOverdue={handleTriggerSampleOverdue}
                   onTriggerSampleBreach={handleTriggerSampleBreach}
+                  showDemoControls={!authUser}
                   onFetchSiteBriefing={handleFetchSiteBriefing}
                   onSaveSiteLocation={handleSaveActiveSiteLocation}
                 />
@@ -1892,7 +2364,9 @@ export default function App() {
 
           {activeTab === 'checkpoints' && (
             <CheckpointsView
-              siteName={activeSite.name}
+              site={activeSite}
+              authedFetch={authedFetch}
+              demoMode={DEMO_MODE}
               checkpoints={siteCheckpoints}
               onUpdateInterval={handleUpdateCheckpointInterval}
               onManualScanCheckpoint={handleManualScanCheckpoint}
@@ -1903,6 +2377,10 @@ export default function App() {
               }}
             />
           )}
+
+          {activeTab === 'vehicles' && <VehiclesView site={activeSite} authedFetch={authedFetch} demoMode={DEMO_MODE} />}
+
+          {activeTab === 'gatehouse' && <GatehouseView site={activeSite} visitors={siteVisitors} onAddVisitor={handleAddVisitor} onCheckOutVisitor={handleCheckOutVisitor} authedFetch={authedFetch} demoMode={DEMO_MODE} />}
 
           {activeTab === 'visitors' && (
             <VisitorsView
@@ -1926,12 +2404,13 @@ export default function App() {
           {activeTab === 'armory' && (
             <ArmoryView
               site={activeSite}
-              weapons={armoryWeapons.filter((w) => w.siteId === activeSiteId)}
+              weapons={armoryWeapons}
               handovers={armoryHandovers.filter((h) => h.siteId === activeSiteId)}
               guards={siteGuards}
               onIssueWeapon={handleIssueWeapon}
               onReturnWeapon={handleReturnWeapon}
               onAddArmoryHandover={handleAddArmoryHandover}
+              onAddWeapon={handleAddArmoryWeapon}
             />
           )}
 
@@ -1971,7 +2450,16 @@ export default function App() {
               siteName={activeSite.name}
               shifts={siteShifts}
               onUpdateShiftStatus={handleUpdateShiftStatus}
+              onSaveShiftSchedule={handleSaveShiftSchedule}
             />
+          )}
+
+          {activeTab === 'organisation' && authUser && (
+            <OrganisationView sites={allSitesList} authFetch={authedFetch} />
+          )}
+
+          {activeTab === 'control-room' && authUser && (
+            <ControlRoomView authFetch={authedFetch} />
           )}
 
           {activeTab === 'reports' && (
@@ -2025,10 +2513,13 @@ export default function App() {
       <ManageSitesModal
         isOpen={manageSitesModalOpen}
         sites={allSitesList}
+        checkpoints={checkpoints}
         activeSiteId={activeSiteId}
         onClose={() => setManageSitesModalOpen(false)}
         onUpdateSite={handleUpdateSite}
         onCreateSite={handleCreateSite}
+        onAddCheckpoint={handleAddCheckpoint}
+        onAddGuard={handleAddGuard}
         onVerifyAddressWithMaps={handleVerifyAddressWithMaps}
       />
 
@@ -2040,8 +2531,22 @@ export default function App() {
         />
       )}
 
-      {qrScannerModalOpen && (
+      {qrScannerModalOpen && DEMO_MODE && (
         <CheckpointScannerModal
+          site={activeSite}
+          checkpoints={siteCheckpoints}
+          guards={siteGuards}
+          preselectedCheckpointId={scannerCheckpointId}
+          onScanComplete={handleScanComplete}
+          onClose={() => {
+            setQrScannerModalOpen(false);
+            setScannerCheckpointId(null);
+          }}
+        />
+      )}
+
+      {qrScannerModalOpen && !DEMO_MODE && (
+        <SecureCheckpointScannerModal
           site={activeSite}
           checkpoints={siteCheckpoints}
           guards={siteGuards}

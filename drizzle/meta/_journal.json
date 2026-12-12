@@ -1,0 +1,181 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796083200000,
+      "tag": "0001_organisation_access_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796083201000,
+      "tag": "0002_armory_persistence",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796083202000,
+      "tag": "0003_company_currencies",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796083203000,
+      "tag": "0004_company_currency_default_constraint",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796083204000,
+      "tag": "0005_site_assignment_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796083205000,
+      "tag": "0006_activity_actor_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796083206000,
+      "tag": "0007_company_membership_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796083207000,
+      "tag": "0008_vehicle_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796083208000,
+      "tag": "0009_temporary_vehicle_authorisations",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796083209000,
+      "tag": "0010_vehicle_driver_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796083210000,
+      "tag": "0011_visitor_reception_confirmation",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796083211000,
+      "tag": "0012_gatehouse_operator_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796083212000,
+      "tag": "0013_checkpoint_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796083213000,
+      "tag": "0014_verified_checkpoint_scan_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796083214000,
+      "tag": "0015_private_vehicle_photographs",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796083215000,
+      "tag": "0016_guard_card_readers",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796083216000,
+      "tag": "0017_dated_shift_roster",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796083217000,
+      "tag": "0018_guard_shift_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796083218000,
+      "tag": "0019_verified_patrol_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796083219000,
+      "tag": "0020_pilot_verified_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796083220000,
+      "tag": "0021_guard_card_uid_column",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796083230000,
+      "tag": "0022_site_assignment_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796901207665,
+      "tag": "0023_company_member_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796908326131,
+      "tag": "0024_dispatcher_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796910624812,
+      "tag": "0025_grant_app_role_privileges",
+      "breakpoints": true
+    }
+  ]
+}

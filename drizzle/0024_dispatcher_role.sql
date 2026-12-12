@@ -1,0 +1,4 @@
+ALTER TABLE "company_member_invites" DROP CONSTRAINT "company_member_invites_role_check";--> statement-breakpoint
+ALTER TABLE "company_membership_events" DROP CONSTRAINT "company_membership_events_role_check";--> statement-breakpoint
+ALTER TABLE "company_member_invites" ADD CONSTRAINT "company_member_invites_role_check" CHECK ("company_member_invites"."role" IN ('system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer', 'dispatcher'));--> statement-breakpoint
+ALTER TABLE "company_membership_events" ADD CONSTRAINT "company_membership_events_role_check" CHECK ("company_membership_events"."role" IN ('company_owner', 'system_admin', 'operations_manager', 'area_manager', 'hr_officer', 'finance_officer', 'dispatcher'));

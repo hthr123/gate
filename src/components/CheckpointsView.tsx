@@ -1,13 +1,16 @@
 import { useState } from 'react';
+import { CheckpointCredentialModal } from './CheckpointCredentialModal';
 import { CheckCircle2, Search } from 'lucide-react';
-import { Checkpoint, CheckpointStatus } from '../types';
+import { CheckpointStatus, type Checkpoint, type SiteConfig } from '../types';
 import {
   formatRelativeTime,
   getCheckpointStatusMeta,
 } from '../utils/formatters';
 
 interface CheckpointsViewProps {
-  siteName: string;
+  site: SiteConfig;
+  authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  demoMode: boolean;
   checkpoints: Checkpoint[];
   onManualScanCheckpoint: (checkpointId: string) => void;
   onOpenQrPrintModal: () => void;
@@ -18,7 +21,9 @@ interface CheckpointsViewProps {
 type CheckpointFilter = 'ALL' | CheckpointStatus;
 
 export function CheckpointsView({
-  siteName,
+  site,
+  authedFetch,
+  demoMode,
   checkpoints,
   onManualScanCheckpoint,
   onOpenQrPrintModal,
@@ -27,6 +32,7 @@ export function CheckpointsView({
 }: CheckpointsViewProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<CheckpointFilter>('ALL');
+  const [credentialCheckpoint, setCredentialCheckpoint] = useState<Checkpoint | null>(null);
 
   const filtered = checkpoints.filter((cp) => {
     const matchesFilter = filter === 'ALL' || cp.status === filter;
@@ -52,7 +58,7 @@ export function CheckpointsView({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Patrol Checkpoints · {siteName}
+            Patrol Checkpoints · {site.name}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Printable QR placards, anti-spoof GPS verification, and patrol cadence
@@ -71,13 +77,15 @@ export function CheckpointsView({
             />
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenQrPrintModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-xs"
-          >
-            <span>Print QR Badges</span>
-          </button>
+          {demoMode && (
+            <button
+              type="button"
+              onClick={onOpenQrPrintModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-xs"
+            >
+              <span>Demo QR Badges</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -182,6 +190,15 @@ export function CheckpointsView({
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {!demoMode && (
+                          <button
+                            type="button"
+                            onClick={() => setCredentialCheckpoint(cp)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200 whitespace-nowrap"
+                          >
+                            Secure tag
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onOpenScannerModal(cp.id)}
@@ -190,14 +207,16 @@ export function CheckpointsView({
                         >
                           <span>Scan QR</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onManualScanCheckpoint(cp.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Quick Scan</span>
-                        </button>
+                        {demoMode && (
+                          <button
+                            type="button"
+                            onClick={() => onManualScanCheckpoint(cp.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Demo Quick Scan</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -218,6 +237,14 @@ export function CheckpointsView({
           </table>
         </div>
       </div>
+      {credentialCheckpoint && (
+        <CheckpointCredentialModal
+          site={site}
+          checkpoint={credentialCheckpoint}
+          authedFetch={authedFetch}
+          onClose={() => setCredentialCheckpoint(null)}
+        />
+      )}
     </div>
   );
 }

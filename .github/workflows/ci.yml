@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "phase-1/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Typecheck and production build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Check migration journal consistency
+        run: bun run db:check
+      - name: Unit tests
+        run: bun test
+      - name: TypeScript validation
+        run: bun run lint
+      - name: Production build
+        run: bun run build
+
+  postgres:
+    name: PostgreSQL operations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: watchpost_ci
+          POSTGRES_USER: watchpost_ci
+          POSTGRES_PASSWORD: watchpost_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U watchpost_ci -d watchpost_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SQL_HOST: 127.0.0.1
+      SQL_DB_NAME: watchpost_ci
+      SQL_USER: watchpost_ci
+      SQL_PASSWORD: watchpost_ci
+      SQL_ADMIN_USER: watchpost_ci
+      SQL_ADMIN_PASSWORD: watchpost_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the pre-migration schema
+        uses: actions/checkout@v4
+        with:
+          ref: a26fae7919a0ab8c3f4abe4b5d10f34dd998255c
+          path: .ci-legacy
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Create legacy schema in disposable database
+        run: bunx drizzle-kit push --config=drizzle.ci.config.ts
+      - name: Seed sample records before migration
+        run: bun run scripts/seed-legacy-ci.ts
+      - name: Apply and re-run the release migration chain
+        run: |
+          bun run db:migrate
+          bun run db:migrate
+      - name: Verify the upgrade and operational workflows
+        run: bun run scripts/postgres-integration.ts
+      - name: Set up Node for the production startup check
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the production web app
+        run: bun run build
+      - name: Verify production startup without a Firebase service account
+        env:
+          NODE_ENV: production
+          FIREBASE_ADMIN_CREDENTIALS_JSON: ""
+          VITE_DEMO_MODE: "false"
+          PORT: "18105"
+        run: |
+          node server.ts > watchpost-startup.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 --max-time 5 http://127.0.0.1:18105/api/ready; then
+            cat watchpost-startup.log
+            exit 1
+          fi
+          curl --fail --silent --show-error http://127.0.0.1:18105/ > /dev/null
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18105/api/ops/workspace)
+          test "$status" = 401

@@ -42,6 +42,7 @@ interface LiveOperationsViewProps {
   onManualScanCheckpoint: (checkpointId: string) => void;
   onTriggerSampleOverdue: () => void;
   onTriggerSampleBreach: () => void;
+  showDemoControls?: boolean;
   onFetchSiteBriefing: (coords?: {
     latitude: number;
     longitude: number;
@@ -73,6 +74,7 @@ export function LiveOperationsView({
   onManualScanCheckpoint,
   onTriggerSampleOverdue,
   onTriggerSampleBreach,
+  showDemoControls = true,
   onFetchSiteBriefing,
   onSaveSiteLocation,
 }: LiveOperationsViewProps) {
@@ -212,6 +214,7 @@ export function LiveOperationsView({
             onSelectIncident={onSelectIncident}
             onTriggerSampleOverdue={onTriggerSampleOverdue}
             onTriggerSampleBreach={onTriggerSampleBreach}
+            showDemoControls={showDemoControls}
           />
 
           {/* Compact Quick-Select Active Units Strip */}

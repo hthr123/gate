@@ -1,6 +1,7 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -12,6 +13,12 @@ interface GoogleMapsConfigContextValue {
   apiKey: string | null;
   isLoadingKey: boolean;
   configError: string | null;
+  /** True only when the last fetch attempt itself failed (auth hiccup, network
+   * blip, server 5xx) rather than succeeding with "no key configured". Used to
+   * decide whether the fallback UI should offer a Retry button or point at
+   * the env var instructions instead. */
+  isTransientError: boolean;
+  retryLoadingKey: () => void;
   authedFetch: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -23,6 +30,14 @@ const BUILD_TIME_API_KEY = (
 ).trim();
 
 const GOOGLE_MAPS_LIBRARIES = ['places', 'marker'];
+
+// Right after sign-in, a freshly minted Firebase ID token can be rejected by
+// the server for a moment (clock-skew/propagation timing), even though the
+// same token succeeds a few seconds later for every other endpoint. Without
+// a retry, that one-shot config fetch would wrongly and permanently convince
+// the UI that the Maps API key itself is missing or invalid for the rest of
+// the session.
+const CONFIG_FETCH_RETRY_DELAYS_MS = [1000, 2000, 4000];
 
 interface GoogleMapsProviderProps {
   isAuthenticated: boolean;
@@ -42,6 +57,8 @@ export function GoogleMapsProvider({
     !BUILD_TIME_API_KEY && isAuthenticated
   );
   const [configError, setConfigError] = useState<string | null>(null);
+  const [isTransientError, setIsTransientError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     if (BUILD_TIME_API_KEY || !isAuthenticated) {
@@ -52,9 +69,11 @@ export function GoogleMapsProvider({
     let cancelled = false;
     setIsLoadingKey(true);
     setConfigError(null);
+    setIsTransientError(false);
 
-    authedFetch('/api/maps/client-config')
-      .then(async (res) => {
+    const attempt = async (attemptIndex: number): Promise<void> => {
+      try {
+        const res = await authedFetch('/api/maps/client-config');
         const data = (await res.json().catch(() => ({}))) as {
           apiKey?: string;
           error?: string;
@@ -64,41 +83,51 @@ export function GoogleMapsProvider({
             data.error || `Could not reach the Google Maps config endpoint (HTTP ${res.status}).`
           );
         }
-        return data;
-      })
-      .then((data) => {
-        if (!cancelled) {
-          const key = data.apiKey?.trim() || null;
-          setApiKey(key);
-          setConfigError(
-            key ? null : 'The server returned no Google Maps API key.'
-          );
+        if (cancelled) return;
+        const key = data.apiKey?.trim() || null;
+        setApiKey(key);
+        setConfigError(
+          key ? null : 'The server returned no Google Maps API key.'
+        );
+        setIsTransientError(false);
+        setIsLoadingKey(false);
+      } catch (err) {
+        if (cancelled) return;
+        const delay = CONFIG_FETCH_RETRY_DELAYS_MS[attemptIndex];
+        if (delay !== undefined) {
+          // Likely a transient hiccup (e.g. a freshly issued auth token
+          // rejected right at sign-in) - back off and try again rather than
+          // permanently reporting the key itself as broken.
+          setTimeout(() => {
+            if (!cancelled) void attempt(attemptIndex + 1);
+          }, delay);
+          return;
         }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setApiKey(null);
-          setConfigError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to load the Google Maps configuration from the server.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoadingKey(false);
-        }
-      });
+        setApiKey(null);
+        setConfigError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load the Google Maps configuration from the server.'
+        );
+        setIsTransientError(true);
+        setIsLoadingKey(false);
+      }
+    };
+
+    void attempt(0);
 
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, authedFetch]);
+  }, [isAuthenticated, authedFetch, retryNonce]);
+
+  const retryLoadingKey = useCallback(() => {
+    setRetryNonce((n) => n + 1);
+  }, []);
 
   const contextValue = useMemo<GoogleMapsConfigContextValue>(
-    () => ({ apiKey, isLoadingKey, configError, authedFetch }),
-    [apiKey, isLoadingKey, configError, authedFetch]
+    () => ({ apiKey, isLoadingKey, configError, isTransientError, retryLoadingKey, authedFetch }),
+    [apiKey, isLoadingKey, configError, isTransientError, retryLoadingKey, authedFetch]
   );
 
   return (
@@ -142,7 +171,7 @@ export function GoogleMapsApiBoundary({
   loadingFallback,
   fallback,
 }: GoogleMapsApiBoundaryProps) {
-  const { apiKey, isLoadingKey, configError } = useGoogleMapsConfig();
+  const { apiKey, isLoadingKey, configError, isTransientError, retryLoadingKey } = useGoogleMapsConfig();
 
   if (isLoadingKey) {
     return (
@@ -157,6 +186,20 @@ export function GoogleMapsApiBoundary({
   }
 
   if (!apiKey) {
+    if (isTransientError) {
+      return (
+        <div className="flex flex-col items-center justify-center gap-2 h-[240px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+          <span>Could not load the map just now ({configError}).</span>
+          <button
+            type="button"
+            onClick={retryLoadingKey}
+            className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
     return (
       <>
         {fallback ?? (
