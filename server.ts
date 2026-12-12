@@ -377,7 +377,10 @@ async function startServer() {
       } catch (emailError) {
         console.error('Invite created but email failed to send:', emailError);
       }
-      res.status(201).json({ instant: false, emailSent });
+      // Always return the accept link, not just when the email fails. This lets
+      // the admin copy/paste it themselves (WhatsApp, SMS, etc.) as a fallback
+      // to - or instead of - relying on the email provider actually delivering it.
+      res.status(201).json({ instant: false, emailSent, acceptUrl });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message.includes('permission')) { res.status(403).json({ error: 'You do not have permission to invite someone at this role.' }); return; }

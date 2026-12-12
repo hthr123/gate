@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { CompanyControlRoomView } from './CompanyControlRoomView';
-import { Building2, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { Building2, Copy, Loader2, Plus, RefreshCw } from 'lucide-react';
 import type { SiteConfig } from '../types';
 
 interface CompanyOption {
@@ -110,6 +110,8 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteLinkCopied, setInviteLinkCopied] = useState(false);
 
   const selectedCompany = useMemo(
     () => companies.find((company) => String(company.id) === selectedCompanyId),
@@ -222,7 +224,7 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
   const submitCompanyMember = async (event: FormEvent) => {
     event.preventDefault();
     if (!selectedCompanyId || !memberEmail.trim() || !memberDisplayName.trim()) return;
-    setBusy(true); setError(null); setNotice(null);
+    setBusy(true); setError(null); setNotice(null); setInviteLink(null); setInviteLinkCopied(false);
     try {
       const response = await authFetch(`/api/organisations/${selectedCompanyId}/invites`, {
         method: 'POST',
@@ -234,9 +236,11 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
       if (data.instant) {
         setNotice('They already had a Watchpost account, so they were added to the team right away.');
       } else if (data.emailSent) {
-        setNotice('Invite sent — they\'ll get an email to set their password and sign in.');
+        setNotice('Invite sent — they\'ll get an email to set their password and sign in. You can also copy the link below yourself as a backup.');
+        if (typeof data.acceptUrl === 'string') setInviteLink(data.acceptUrl);
       } else {
-        setNotice('Invite created, but the email could not be sent. You can revoke and retry it below.');
+        setNotice('Invite created, but the email could not be sent. Copy the link below and send it to them yourself instead.');
+        if (typeof data.acceptUrl === 'string') setInviteLink(data.acceptUrl);
       }
     } catch (err) { setError(err instanceof Error ? err.message : 'Unable to send invite.'); }
     finally { setBusy(false); }
@@ -424,6 +428,27 @@ export function OrganisationView({ sites, authFetch }: OrganisationViewProps) {
           <div className="sticky top-0 z-10 -mx-4 px-4 pb-2 pt-0 sm:-mx-6 sm:px-6 bg-slate-50 dark:bg-slate-950">
             {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 shadow-sm dark:border-red-900 dark:bg-red-950/90 dark:text-red-300">{error}</div>}
             {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-sm dark:border-emerald-900 dark:bg-emerald-950/90 dark:text-emerald-300">{notice}</div>}
+            {inviteLink && (
+              <div className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 shadow-sm dark:border-blue-900 dark:bg-blue-950/90 dark:text-blue-200">
+                <p className="mb-2 font-semibold">Invite link (copy and send this yourself):</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="flex-1 min-w-0 break-all rounded bg-white/70 px-2 py-1 text-xs dark:bg-slate-900/60">{inviteLink}</code>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(inviteLink);
+                        setInviteLinkCopied(true);
+                        setTimeout(() => setInviteLinkCopied(false), 2500);
+                      } catch { /* clipboard access can fail silently; the link is still selectable/visible above */ }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> {inviteLinkCopied ? 'Copied!' : 'Copy link'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
